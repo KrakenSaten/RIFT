@@ -28,3 +28,8 @@ __pycache__/
 # a local build does not. Nothing here belongs in the repo: the canonical copy of
 # each release is the GitHub Pages flasher's rift-merged.bin.
 dist/
+
+# RIFT 2 desk simulator output and scratch
+tools/rift2/sim/build/
+tools/rift2/sim/out/
+.r2tmp/
