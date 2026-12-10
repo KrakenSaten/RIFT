@@ -192,3 +192,20 @@ void ST7789NativeDisplay::endFrame() {
     _blit_count++;
   }
 }
+
+uint32_t ST7789NativeDisplay::flushRows(int y0, int y1) {
+  if (_canvas == NULL) return 0;
+  if (y0 < 0) y0 = 0;
+  if (y1 > height()) y1 = height();
+  if (y1 <= y0) return 0;
+  uint32_t t0 = micros();
+  // Full-width rows are contiguous in the canvas, so a band is one bulk transfer
+  // through writePixels() exactly as the whole frame is.
+  display.drawRGBBitmap(0, y0, _canvas->getBuffer() + (size_t) y0 * width(), width(), y1 - y0);
+  uint32_t dt = micros() - t0;
+  _blit_last_us = dt;
+  if (dt > _blit_max_us) _blit_max_us = dt;
+  _blit_total_us += dt;
+  _blit_count++;
+  return dt;
+}

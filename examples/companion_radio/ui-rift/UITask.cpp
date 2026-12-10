@@ -8399,7 +8399,11 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   // The service's one reach back into the UI: rfWatchCheck raises the proximity
   // alert. Attached here rather than taken in a constructor, because the service is
   // a function-local static that exists before this runs.
-  riftRadarSvc().attach(this);
+  static UITask* s_near_task = NULL;
+  s_near_task = this;
+  riftRadarSvc().attach([](const char* name, bool is_wifi) {
+    if (s_near_task != NULL) s_near_task->proximityAlert(name, is_wifi);
+  });
 #endif
   nav_idx = 0;
   setCurrScreen(splash);

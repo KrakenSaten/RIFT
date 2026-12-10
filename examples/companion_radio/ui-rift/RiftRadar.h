@@ -2,8 +2,14 @@
 
 #include <Arduino.h>
 
-#include "UITask.h"         // rfWatchCheck raises an alert through the task
+#include <helpers/TxtDataHelpers.h>   // StrHelper::strncpy
 #include "RiftEventLog.h"   // riftLogf, for the watch transitions
+
+// The service's one reach back into a UI: a watched device has arrived. A function
+// pointer rather than the UI task's type. It used to include UITask.h and call a
+// method on the task, which tied the radios to one particular UI - and there are
+// two now (ui-rift and ui-rift2), each with a class of that name.
+typedef void (*RiftNearFn)(const char* name, bool is_wifi);
 
 // RADAR's service half: what the radios find, and what is being watched for.
 //
@@ -333,7 +339,7 @@ static int rfWatchPresent(const char** name_out) {
 // Called after each completed sweep. Only the transition alerts: a device sitting
 // in range must not alert every 700ms, and one at the edge of range must not alert
 // every time a sweep happens to catch it.
-static void rfWatchCheck(UITask* task) {
+static void rfWatchCheck(RiftNearFn near_fn) {
   unsigned long now = millis();
   for (int i = 0; i < rf_watch_count; i++) {
     RfWatch* w = &rf_watch[i];
@@ -357,7 +363,7 @@ static void rfWatchCheck(UITask* task) {
       w->present = true;
       if (w->last_alert == 0 || (now - w->last_alert) >= RIFT_WATCH_REARM_MILLIS) {
         w->last_alert = now;
-        task->proximityAlert(w->name, w->is_wifi);
+        if (near_fn != NULL) near_fn(w->name, w->is_wifi);
       } else {
         // suppressed, but recorded - otherwise a missing alert and a device that
         // never arrived look the same afterwards
@@ -414,7 +420,7 @@ static void onBleScanComplete(BLEScanResults results) { ble_scan_done = true; }
 class RiftRadarService {
   enum ScanState { OFF, START_WIFI, WIFI_RUNNING, START_BLE, BLE_RUNNING, STOPPING };
 
-  UITask* _task = NULL;
+  RiftNearFn _near = NULL;
   ScanState _state = OFF;
   bool _want_active = false;
   bool _wifi_up = false, _ble_up = false;
@@ -585,7 +591,7 @@ class RiftRadarService {
         // the time the previous stop needs to finish.
         if (!riftScanBle() || !beginBle()) {
           rfAgeOut();
-          rfWatchCheck(_task);
+          rfWatchCheck(_near);
           _state = START_WIFI;
           _wait_since = millis();
           _wait_ms = RIFT_SCAN_GAP_MILLIS;
@@ -611,7 +617,7 @@ class RiftRadarService {
           rfAgeOut();
           // after ageing, so a device that has just dropped out of the table is
           // judged absent rather than lingering for one more cycle
-          rfWatchCheck(_task);
+          rfWatchCheck(_near);
           _state = START_WIFI;
           _wait_since = millis();
           _wait_ms = RIFT_SCAN_GAP_MILLIS;
@@ -626,7 +632,7 @@ class RiftRadarService {
 
   // Called once from UITask::begin. rfWatchCheck raises the proximity alert through
   // the task, which is the service's one reach back into the UI.
-  void attach(UITask* task) { _task = task; }
+  void attach(RiftNearFn fn) { _near = fn; }
 
   // The radio source changed under a running sweep. Every line of this is about
   // radios and the cycle, which is why it lives here and not in the screen that
