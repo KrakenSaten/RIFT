@@ -16,6 +16,37 @@ with no phone app.
 
 ---
 
+## 0. RIFT 2 (December 2026) - read this first
+
+`LilyGo_TDeck_rift` builds a new presentation layer, `examples/companion_radio/ui-rift2`.
+The classic UI this document was written about is `LilyGo_TDeck_rift_classic`.
+Sections 2 and 3 below are about hardware and protocol and apply to both; section 4
+describes the classic screens.
+
+- **Start at [`design/rift2/README.md`](design/rift2/README.md).** Screens, design,
+  architecture, limitations.
+- **RIFT 2 has not run on a device.** It compiles clean, and the same sources pass
+  123 scripted checks and 26 unit tests on a desk. `UITask.cpp` and
+  `R2ModelDevice.cpp` in `ui-rift2` are the only files the desk cannot exercise.
+  The first things to read on hardware are under SYSTEM, Diagnostics: *Rows sent*,
+  *Bus held per frame*, *Draw and compare*, *Loop*, *Free heap*.
+- **See a change without flashing:** `tools/rift2/sim/build.sh` renders every
+  screen to PNG; `--selftest` drives the UI and checks it. Look at the pictures -
+  three layout faults in the first pass were only visible that way.
+- **The service headers in `ui-rift/` are shared with RIFT 2**, not classic-only: every
+  `Rift*.h` service header. `MyMesh.cpp` includes them by that path. Only
+  `ui-rift/UITask.{h,cpp}` is the classic UI.
+- **`/rift.cfg` is one file for both builds.** RIFT 2 appends a tagged section
+  after the classic ones; the codec is `configEncode`/`configDecode` in
+  `ui-rift2/R2App.cpp`. Add a new classic-visible section *before* that tag, or a
+  RIFT 2 field at the end of its own section - never between.
+- **The message log must stay in internal RAM.** Everything else in the RIFT 2 UI
+  is in PSRAM; `R2App.cpp` says why this is not.
+- **The licence text for the font is not in the tree yet** -
+  `design/rift2/FONT-LICENSE.md`. Do that before a release.
+
+---
+
 ## 1. Environment
 
 `BUILDING.md` has the setup, the three gotchas that waste an afternoon (PlatformIO

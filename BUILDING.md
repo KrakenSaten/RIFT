@@ -59,15 +59,33 @@ decoration, the channel colours — rather than aiming at coverage. A count here
 dates quickly; `pio test` is the answer.
 
 ```bash
-pio run -e LilyGo_TDeck_rift
+pio run -e LilyGo_TDeck_rift            # RIFT 2  (examples/companion_radio/ui-rift2)
+pio run -e LilyGo_TDeck_rift_classic    # the 0.9.x UI (examples/companion_radio/ui-rift)
 ```
 
-**Always build all five T-Deck environments before committing.** RIFT edits shared
+### RIFT 2 on a desk
+
+RIFT 2's screens compile for the host and run against a made-up mesh. This is how
+to see a change without a device, and it is what CI runs:
+
+```bash
+tools/rift2/sim/build.sh               # every scene to tools/rift2/sim/out/*.png
+tools/rift2/sim/build.sh mesh          # only scenes whose name starts with "mesh"
+tools/rift2/sim/build.sh --selftest    # drive the UI with scripted keys and check it
+python tools/rift2/sim/sheet.py tools/rift2/sim/out   # nine to a page, for review
+python tools/rift2/palette.py --check  # every theme pairing against its contrast floor
+```
+
+It needs a C++17 `g++` (MSYS2 ucrt64 is found automatically on Windows) and, for
+the PNGs, Pillow from the project venv. The fonts are generated and committed;
+`tools/rift2/fontgen.py` remakes them.
+
+**Always build all six T-Deck environments before committing.** RIFT edits shared
 code — `MyMesh` and `AbstractUITask` are compiled into every companion-radio
 build — so the four stock environments are the regression check:
 
 ```bash
-pio run -e LilyGo_TDeck_rift -e LilyGo_TDeck_companion_radio_usb -e LilyGo_TDeck_companion_radio_ble -e LilyGo_TDeck_repeater -e LilyGo_TDeck_kiss_modem
+pio run -e LilyGo_TDeck_rift -e LilyGo_TDeck_rift_classic -e LilyGo_TDeck_companion_radio_usb -e LilyGo_TDeck_companion_radio_ble -e LilyGo_TDeck_repeater -e LilyGo_TDeck_kiss_modem
 ```
 
 ### A single image for a web flasher
@@ -267,8 +285,9 @@ are not ours to fix.
 ## CI
 
 `.github/workflows/rift-build-check.yml` runs on push and pull request against
-`rift-tdeck`: it builds `LilyGo_TDeck_rift` plus all four stock T-Deck
-environments, and runs the native unit tests. Upstream's own `pr-build-check.yml`
+`rift-tdeck`: it builds `LilyGo_TDeck_rift`, `LilyGo_TDeck_rift_classic` and all
+four stock T-Deck environments, and runs the native unit tests, the RIFT 2 UI
+self-test and the palette check. Upstream's own `pr-build-check.yml`
 triggers only on `main`/`dev` and its matrix contains no T-Deck environment at
 all, so before this file nothing in CI compiled RIFT. It is a separate workflow
 rather than an edit to upstream's, so merges from upstream stay conflict-free.

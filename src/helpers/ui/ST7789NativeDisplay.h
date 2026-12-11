@@ -111,6 +111,22 @@ public:
   // pixels rather than from photographs of it.
   const uint16_t* frameBuffer() const { return _canvas ? _canvas->getBuffer() : NULL; }
 
+  // The same buffer, writable, for a renderer that draws into it directly rather
+  // than through the calls above. RIFT 2 does: its text is anti-aliased and
+  // clipped, which Adafruit GFX's 1-bit cell font cannot be. NULL when there is no
+  // canvas, in which case there is nothing to draw into.
+  uint16_t* canvasBuffer() { return _canvas ? _canvas->getBuffer() : NULL; }
+
+  // Send rows [y0, y1) of the canvas to the panel, full width, as one transfer.
+  // Returns the microseconds the bus was held.
+  //
+  // endFrame() sends all 240 rows every time, 40.7ms measured, with the SPI bus
+  // held away from the SX1262 for all of it - and most frames differ from the one
+  // before in a clock digit or a line of text. A caller that knows which rows
+  // changed sends those: typing one character is about sixteen rows, a fifteenth
+  // of the transfer. Deciding which rows changed is the caller's (R2Flush.h).
+  uint32_t flushRows(int y0, int y1);
+
   // Blit cost, in microseconds. Zero count means nothing has been transferred -
   // either nothing has drawn yet, or the canvas allocation failed and there is no
   // bulk transfer to time. SYSTEM reads these; see the note beside the members.

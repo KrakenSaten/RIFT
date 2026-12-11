@@ -9,6 +9,22 @@ coordinates.
 
 ---
 
+## RIFT 2
+
+Everything below describes the mesh-side additions and the classic 0.9.x UI in
+`examples/companion_radio/ui-rift`. `LilyGo_TDeck_rift` now builds a second
+presentation layer, `examples/companion_radio/ui-rift2`, over the same services;
+its architecture - the seam that lets the screens run on a desk, the renderer, the
+row diff that keeps the panel off the radio's bus - is in
+[`design/rift2/ARCHITECTURE.md`](design/rift2/ARCHITECTURE.md). The classic UI
+builds as `LilyGo_TDeck_rift_classic`.
+
+What RIFT 2 changed outside its own directory is small and listed there: two
+accessors on the display driver, and the radar service raising its proximity alert
+through a function pointer rather than a `UITask*`.
+
+---
+
 ## A parallel UI, selected by build flags
 
 RIFT sits alongside upstream's `ui-new`, `ui-orig` and `ui-tiny` rather than

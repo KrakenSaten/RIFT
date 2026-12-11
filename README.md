@@ -48,6 +48,39 @@ formatting, which takes one to two minutes.</sub>
 
 ---
 
+## RIFT 2
+
+`LilyGo_TDeck_rift` now builds **RIFT 2**: a redesign of everything you see and
+touch - a new renderer with anti-aliased type, a new way of getting around, new
+screens - over the same MeshCore stack, the same RIFT services and the same files
+on the device. [`design/rift2/`](design/rift2/README.md) has every screen, the
+reasoning, and what has and has not been verified.
+
+<p align="center">
+<img src="design/rift2/screens/home.png" width="320" alt="RIFT 2 HOME: mesh state and twenty minutes of traffic above the conversation list">
+<img src="design/rift2/screens/thread-public.png" width="320" alt="RIFT 2: a channel conversation">
+</p>
+<p align="center">
+<img src="design/rift2/screens/mesh.png" width="320" alt="RIFT 2 MESH: hop histogram, node list and the selected node's route">
+<img src="design/rift2/screens/menu.png" width="320" alt="RIFT 2: the menu, opened with SPACE">
+</p>
+
+| Key | Does |
+|---|---|
+| Roll up / down | Move |
+| Roll left / right | Next space, next conversation - or the caret while typing |
+| Click or ENTER | Open, or send |
+| BACKSPACE | Delete; go back when there is nothing to delete |
+| SPACE on an empty line | The menu: everything the device can do, by typing |
+| Double click / long press | Home / the menu |
+
+**It has not yet run on hardware.** It compiles, and the same sources pass their
+tests on a desk; the pictures are its own frame buffer. Until it has been lived
+with, the 0.9.x UI described in the rest of this page still builds as
+`LilyGo_TDeck_rift_classic`, reads and writes the same files, and is the way back.
+
+---
+
 ## Contents
 
 GitHub renders an outline for this page; the other documents are:
@@ -57,7 +90,8 @@ GitHub renders an outline for this page; the other documents are:
 | [`BUILDING.md`](BUILDING.md) | Toolchain, environment traps, commands, CI |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | How it fits together, and why each awkward part is that way |
 | [`HANDOFF.md`](HANDOFF.md) | What the code does not say: measurements, protocol facts, open items |
-| [`design/DESIGN-REVIEW-2026-09.md`](design/DESIGN-REVIEW-2026-09.md) | Current design reference — measured palette, the RGB565 constraint, what is still open |
+| [`design/rift2/README.md`](design/rift2/README.md) | RIFT 2: every screen, the design, the architecture, what is unverified |
+| [`design/DESIGN-REVIEW-2026-09.md`](design/DESIGN-REVIEW-2026-09.md) | The classic (0.9.x) design reference — measured palette, the RGB565 constraint, what is still open |
 | [`design/DESIGN-HANDOFF.md`](design/DESIGN-HANDOFF.md) | The original handoff it grew out of |
 
 ---
