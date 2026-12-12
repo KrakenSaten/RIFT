@@ -75,12 +75,12 @@ def main():
 
     # 2. The engines' rows exist, with the types each engine looks up.
     check(rows.get("app1", ("",))[0:2] == ("app", "ota_1"), "app1 is the second OTA slot")
-    for label in ("umsh", "chat"):
+    for label in ("umsh", "chat", "r2cfg"):
         check(label in rows and rows[label][0] == "data", "%s exists as a data partition (found by label)" % label)
 
     # 3. UMSHNO's rows come only out of the old app1 - space no engine reads.
     s_typ, s_sub, s_off, s_size = STOCK["app1"]
-    for name in ("app1", "chat", "umsh"):
+    for name in ("app1", "chat", "r2cfg", "umsh"):
         if name in rows:
             _, _, off, size = rows[name]
             check(off >= s_off and off + size <= s_off + s_size,
@@ -105,6 +105,10 @@ def main():
         c0 = rows["coredump"][2]
         c1 = c0 + rows["coredump"][3]
         check(u1 <= c0 or u0 >= c1, "umsh does not share flash with coredump")
+
+    # The UMSHNO engine keeps RIFT 2's settings in two sectors of r2cfg.
+    if "r2cfg" in rows:
+        check(rows["r2cfg"][3] >= 0x2000, "r2cfg holds two sectors")
 
     # 6. Headroom: the image sizes measured for this milestone must fit.
     #    MeshCore engine 1,818,192 B (LilyGo_TDeck_rift, 2026-12-12).

@@ -15,7 +15,10 @@
 # offset:
 #
 #   app1   0x650000  4.25 MB  UMSHNO's engine
-#   chat   0xA90000  1.94 MB  UMSHNO's conversations
+#   chat   0xA90000  1.93 MB  UMSHNO's conversations
+#   r2cfg  0xC7E000     8 KB  RIFT 2's display settings on the UMSHNO engine
+#                             (theme, dimming, lock, time zone): two sectors,
+#                             one record, nothing secret
 #   umsh   0xC80000    64 KB  UMSHNO's identity, keys, frame counters, entropy
 #                             seed and bonds - directly beneath spiffs
 #
@@ -33,7 +36,8 @@ nvs,      data, nvs,      0x9000,   0x5000,
 otadata,  data, ota,      0xe000,   0x2000,
 app0,     app,  ota_0,    0x10000,  0x640000,
 app1,     app,  ota_1,    0x650000, 0x440000,
-chat,     data, undefined,   0xA90000, 0x1F0000,
+chat,     data, undefined,   0xA90000, 0x1EE000,
+r2cfg,    data, undefined,   0xC7E000, 0x2000,
 umsh,     data, undefined,   0xC80000, 0x10000,
 spiffs,   data, spiffs,   0xc90000, 0x360000,
 coredump, data, coredump, 0xFF0000, 0x10000,

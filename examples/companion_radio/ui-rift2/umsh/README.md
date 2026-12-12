@@ -49,7 +49,8 @@ project's code into an image that holds keys:
   or entropy, so it cannot leak or corrupt one.
 - **UMSHNO's storage stays UMSHNO's.** Message history is the engine's, written
   as messages arrive; RIFT 2's message log is a view of it in RAM. RIFT's own
-  display settings are one opaque record the engine keeps (`r2u_settings_*`).
+  display settings are one opaque record the engine keeps (`r2u_settings_*`), on flash in
+  the dual table's `r2cfg` partition.
 - **One task.** Every `r2h_*` call comes from the engine's interface task.
 - **The ABI version is checked**, and a mismatch is a blank interface rather than
   a misread struct.
