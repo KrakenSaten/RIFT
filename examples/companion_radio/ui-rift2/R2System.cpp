@@ -592,28 +592,34 @@ class DiagView : public View {
     else if (chatEverRefused()) snprintf(t, sizeof(t), "%d/%d was capped", used, cap);
     else snprintf(t, sizeof(t), "%d/%d", used, cap);
     add("MESH", "Contacts", t, contactsFull() ? 2 : 0);
-    if (pathEvictions() > 0) snprintf(t, sizeof(t), "%d/%d, %u evicted", pathCacheUsed(), pathCacheSize(), pathEvictions());
-    else snprintf(t, sizeof(t), "%d/%d", pathCacheUsed(), pathCacheSize());
-    add(NULL, "Path cache", t, pathEvictions() > 0 ? 2 : 0);
-    RiftTropo& tr = riftTropoState();
-    snprintf(t, sizeof(t), "%s, %u deep, peak %u, base %u of %u", tr.active ? "OPEN" : "quiet", (unsigned) tr.deep_count,
-             (unsigned) tr.peak_hops, (unsigned) tr.base_hops, (unsigned) tr.seen_count);
-    add(NULL, "Tropo", t, tr.active ? 2 : 0);
-    uint32_t budget = txBudgetMs();
-    if (budget >= 1000) snprintf(t, sizeof(t), "%lu.%lu s", (unsigned long) (budget / 1000), (unsigned long) ((budget % 1000) / 100));
-    else snprintf(t, sizeof(t), "%lu ms", (unsigned long) budget);
-    add(NULL, "Transmit budget", t, budget < 100 ? 2 : 0);
-    RiftMsgLog& ml = msgLog();
-    snprintf(t, sizeof(t), "%d stored, last save %u ms", ml.count, (unsigned) ml.last_save_ms);
-    add(NULL, "Message log", t, 0);
-    snprintf(t, sizeof(t), "open %u  write %u  close %u ms", (unsigned) ml.t_open, (unsigned) ml.t_write, (unsigned) ml.t_close);
-    add(NULL, "Save phases", t, 0);
-    add(NULL, "USB link", cliRescue() ? "RESCUE CLI" : "companion", cliRescue() ? 2 : 0);
+    // The rest of this group is MeshCore's own machinery - its path cache, its
+    // airtime budget, its message-log writes to SPIFFS, its companion link, its
+    // key-export policy. Another engine reports its own under diagRows() instead,
+    // rather than showing these as zeros a reader would take for faults.
+    if (meshProto() == PROTO_MESHCORE) {
+      if (pathEvictions() > 0) snprintf(t, sizeof(t), "%d/%d, %u evicted", pathCacheUsed(), pathCacheSize(), pathEvictions());
+      else snprintf(t, sizeof(t), "%d/%d", pathCacheUsed(), pathCacheSize());
+      add(NULL, "Path cache", t, pathEvictions() > 0 ? 2 : 0);
+      RiftTropo& tr = riftTropoState();
+      snprintf(t, sizeof(t), "%s, %u deep, peak %u, base %u of %u", tr.active ? "OPEN" : "quiet", (unsigned) tr.deep_count,
+               (unsigned) tr.peak_hops, (unsigned) tr.base_hops, (unsigned) tr.seen_count);
+      add(NULL, "Tropo", t, tr.active ? 2 : 0);
+      uint32_t budget = txBudgetMs();
+      if (budget >= 1000) snprintf(t, sizeof(t), "%lu.%lu s", (unsigned long) (budget / 1000), (unsigned long) ((budget % 1000) / 100));
+      else snprintf(t, sizeof(t), "%lu ms", (unsigned long) budget);
+      add(NULL, "Transmit budget", t, budget < 100 ? 2 : 0);
+      RiftMsgLog& ml = msgLog();
+      snprintf(t, sizeof(t), "%d stored, last save %u ms", ml.count, (unsigned) ml.last_save_ms);
+      add(NULL, "Message log", t, 0);
+      snprintf(t, sizeof(t), "open %u  write %u  close %u ms", (unsigned) ml.t_open, (unsigned) ml.t_write, (unsigned) ml.t_close);
+      add(NULL, "Save phases", t, 0);
+      add(NULL, "USB link", cliRescue() ? "RESCUE CLI" : "companion", cliRescue() ? 2 : 0);
 #ifdef ENABLE_PRIVATE_KEY_EXPORT
-    add(NULL, "Private key export", "on", 2);
+      add(NULL, "Private key export", "on", 2);
 #else
-    add(NULL, "Private key export", "off", 1);
+      add(NULL, "Private key export", "off", 1);
 #endif
+    }
 
     diagRows(sink, this);
 
