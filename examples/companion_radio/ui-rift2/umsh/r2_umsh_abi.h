@@ -110,7 +110,10 @@ void     r2u_reboot(void);
 /* ---- the other engine */
 /* True when a MeshCore engine is in the first app slot; its version in *version. */
 bool     r2u_meshcore_info(char* version, size_t cap);
-/* Chooses MeshCore in otadata and restarts. Returns only when it refuses. */
+/* Asks the engine to restart into MeshCore. false: refused, nothing changed.
+ * true: accepted - the engine flushes what it must (its frame counters, which
+ * takes awaiting and so cannot happen inside this call), quiets the radio,
+ * chooses MeshCore in otadata and restarts, shortly after this returns. */
 bool     r2u_switch_to_meshcore(void);
 
 

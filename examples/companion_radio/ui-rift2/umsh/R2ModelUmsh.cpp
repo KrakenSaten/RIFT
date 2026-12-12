@@ -83,8 +83,9 @@ bool protoSwitch(int p, const char** why) {
   char v[32];
   if (!r2u_meshcore_info(v, sizeof(v))) { *why = "MeshCore is not installed on this device"; return false; }
   // The message history shown here is UMSHNO's, which the engine has stored as
-  // each message arrived; nothing on this side needs saving first.
-  r2u_switch_to_meshcore();
+  // each message arrived; nothing on this side needs saving first. The engine
+  // does the restart itself, after its counters are on flash.
+  if (r2u_switch_to_meshcore()) { *why = "Restarting into MeshCore"; return true; }
   *why = "The MeshCore image failed its check";
   return false;
 }

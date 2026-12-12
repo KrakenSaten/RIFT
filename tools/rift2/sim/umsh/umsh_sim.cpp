@@ -95,7 +95,7 @@ bool     r2u_settings_write(const uint8_t* b, int l) {
 }
 void     r2u_reboot(void) {}
 bool     r2u_meshcore_info(char* v, size_t c) { if (e_meshcore) snprintf(v, c, "RIFT 2.0.0-dual"); return e_meshcore; }
-bool     r2u_switch_to_meshcore(void) { e_switches++; return false; }
+bool     r2u_switch_to_meshcore(void) { e_switches++; return true; }
 }
 
 // ======================================================================== driving it
