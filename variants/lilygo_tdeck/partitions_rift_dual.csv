@@ -1,0 +1,39 @@
+# RIFT dual mesh: the T-Deck's 16 MB, shared by two engines.
+#
+# A superset-compatible edit of the Arduino core's default_16MB.csv, which every
+# RIFT device has run so far. Every row that holds something on an existing device
+# keeps its offset and size byte for byte:
+#
+#   nvs, otadata, app0   unchanged  - MeshCore's engine and its boot choice
+#   spiffs               unchanged  - MeshCore's identity, contacts, channels,
+#                                     messages and /rift.cfg
+#   coredump             unchanged  - where the Arduino core writes a crash
+#
+# Only app1 changes. On a stock RIFT device it is empty or holds a stale image
+# nothing boots; it is cut down, and the space after it becomes UMSHNO's two
+# regions, which UMSHNO finds by label (umsh_bsp_esp32::flash_store), never by
+# offset:
+#
+#   app1   0x650000  4.25 MB  UMSHNO's engine
+#   chat   0xA90000  1.94 MB  UMSHNO's conversations
+#   umsh   0xC80000    64 KB  UMSHNO's identity, keys, frame counters, entropy
+#                             seed and bonds - directly beneath spiffs
+#
+# `umsh` deliberately does NOT sit at 0xFF0000, where UMSHNO's standalone T-Deck
+# table puts it: that is this table's coredump row, and a MeshCore crash would
+# write its core dump over UMSHNO's frame counters.
+#
+# Which engine boots is the otadata record (two sectors, sequence-numbered, CRC'd,
+# written atomically by either engine). It is the only state the two share.
+#
+# tools/rift-dual/check_partitions.py holds this file to every claim above.
+#
+# Name,   Type, SubType,   Offset,   Size,     Flags
+nvs,      data, nvs,      0x9000,   0x5000,
+otadata,  data, ota,      0xe000,   0x2000,
+app0,     app,  ota_0,    0x10000,  0x640000,
+app1,     app,  ota_1,    0x650000, 0x440000,
+chat,     data, undefined,   0xA90000, 0x1F0000,
+umsh,     data, undefined,   0xC80000, 0x10000,
+spiffs,   data, spiffs,   0xc90000, 0x360000,
+coredump, data, coredump, 0xFF0000, 0x10000,

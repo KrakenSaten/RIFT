@@ -13,6 +13,7 @@
 #include <vector>
 #include <functional>
 #include "R2App.h"
+#include "R2Dual.h"
 
 extern uint32_t sim_utc;
 extern int sim_batt;
@@ -169,6 +170,8 @@ static void seedMessages() {
   riftFavs().add(K_KARI);
 }
 
+extern int sim_umsh_kind;
+extern bool sim_fell_back;
 struct Scene { const char* name; std::function<void()> run; };
 
 static void reset() {
@@ -244,6 +247,13 @@ int main(int argc, char** argv) {
     { "system-find", [] { shell().go(SPACE_SYSTEM); type("ti"); frame("system-find"); } },
     { "system-time", [] { shell().go(SPACE_SYSTEM); type("clock"); key(K_ENTER); frame("system-time"); } },
     { "system-reset", [] { shell().go(SPACE_SYSTEM); type("factory"); key(K_ENTER); frame("system-reset"); } },
+    { "network-menu", [] { shell().go(SPACE_SYSTEM); key(K_ENTER); frame("network-menu"); } },
+    { "network-confirm", [] { shell().go(SPACE_SYSTEM); key(K_ENTER); key(K_DOWN); key(K_ENTER); frame("network-confirm"); } },
+    { "network-stock", [] { sim_umsh_kind = RIFT_DUAL_ENGINE_STOCK; shell().go(SPACE_SYSTEM); key(K_ENTER); key(K_DOWN); key(K_ENTER);
+                            frame("network-stock"); sim_umsh_kind = RIFT_DUAL_ENGINE_DUAL; } },
+    { "network-missing", [] { sim_umsh_kind = RIFT_DUAL_ENGINE_NONE; shell().go(SPACE_SYSTEM); key(K_ENTER); key(K_DOWN); key(K_ENTER);
+                              frame("network-missing"); sim_umsh_kind = RIFT_DUAL_ENGINE_DUAL; } },
+    { "network-fellback", [] { sim_fell_back = true; shell().go(SPACE_SYSTEM); frame("network-fellback"); sim_fell_back = false; } },
     { "channel-new", [] { flowNewChannel(); type("hytta"); frame("channel-new"); } },
     { "channel-kind", [] { flowNewChannel(); type("hytta"); key(K_ENTER); key(K_DOWN); frame("channel-kind"); } },
     { "channel-key", [] { flowNewChannel(); type("hytta"); key(K_ENTER); key(K_DOWN); key(K_ENTER); frame("channel-key"); key(K_ENTER); removeChannel(5); } },

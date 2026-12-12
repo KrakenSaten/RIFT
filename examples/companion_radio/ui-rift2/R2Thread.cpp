@@ -536,8 +536,8 @@ class ThreadView : public View {
     if (gpsPresent() && gpsFix(&la, &lo, &sats)) s.add(10, "Put my position in the line", "GPS");
     if (_c.is_channel) {
       s.add(1, _c.muted ? "Unmute this channel" : "Mute this channel", "CHANNEL");
-      s.add(2, "Region scope", "CHANNEL");
-      if (_c.channel_idx != 0) s.add(3, "Remove this channel", "CHANNEL", true);
+      if (hasCap(CAP_PATHS)) s.add(2, "Region scope", "CHANNEL");     // flood scopes are MeshCore's
+      if (_c.channel_idx != 0 && hasCap(CAP_NEW_CHANNEL)) s.add(3, "Remove this channel", "CHANNEL", true);
     } else {
       s.add(4, _c.is_room ? "Room: log in, status" : "About this node", "NODE");
     }

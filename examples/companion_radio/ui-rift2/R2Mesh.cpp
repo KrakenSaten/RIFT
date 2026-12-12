@@ -417,6 +417,10 @@ class MeshView : public View {
       if (!_filter.empty()) drawEmpty(g, e, "Nothing matches", "The nodes are there; the search found none. BACKSPACE clears it.");
       // "since boot" is part of the claim: the cache is cleared at startup, so an
       // empty list after a restart is normal and not a fault.
+      // This map is drawn from MeshCore's adverts and hop hashes. On a network whose
+      // protocol has neither, it is empty because there is nothing to draw, and it
+      // says so rather than suggesting an advert that is not there to send.
+      else if (!hasCap(CAP_PATHS)) drawEmpty(g, e, "No route map on this network", "Nodes and routes are MeshCore's. Messages work as usual.");
       else drawEmpty(g, e, "No nodes heard since boot", "SPACE, then \"advert\" asks neighbours to answer.");
       return 1000;
     }
