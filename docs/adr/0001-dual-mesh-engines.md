@@ -171,10 +171,18 @@ ROM download mode (trackball held while pressing reset) is always available.
 | `LilyGo_TDeck_rift`, after (no selector shown: stock table) | 1,820,176 B | 219,292 B | 90,118 B |
 | `LilyGo_TDeck_rift_dual` (MeshCore engine) | 1,821,424 B | 219,292 B | 90,118 B |
 | RIFT 2 kit for UMSHNO, bare-metal link | 178 KB (88,682 text + 89,176 rodata) | 28,008 B (232 data + 27,776 bss); +25 KB PSRAM message log, +150 KB PSRAM canvas | - |
-| UMSHNO T-Deck image | see the UMSHNO pull request | | |
+| UMSHNO `firmware-tdeck`, unmodified (`main`) | 3,943,472 B | 187,852 B (34,580 data + 153,272 bss) | 19,820 B (+51,036 Wi-Fi) |
+| UMSHNO `build-tdeck-rift` (RIFT 2 interface, `rift-dual` + `rift-ui`) | 2,658,784 B, 59.7% of `app1` | 212,868 B (+25,016) | 20,064 B (+51,036 Wi-Fi) |
 
-`app1` at 4.25 MB is a provisional size, to be confirmed against the UMSHNO image
-measured with the kit linked in, leaving at least 25% headroom.
+UMSHNO figures: KrakenSaten/UMSHNO#28, Xtensa Rust 1.98.1.0. The RIFT image is
+smaller than UMSHNO's own because RIFT 2 replaces the communicator interface and
+its art. Its stack check passes, but the margin left after `device_task` start-up
+falls from 36,904 B to 11,648 B: RIFT 2's 27 KB of statics come out of the main
+stack. That is the first thing to recover before this is lived with.
+
+`app1` at 4.25 MB holds the UMSHNO engine with 40% to spare, and would also
+hold UMSHNO's own unmodified image (3.9 MB) - which matters for the stock-image
+case the selector accepts.
 
 ## What has not been verified
 
