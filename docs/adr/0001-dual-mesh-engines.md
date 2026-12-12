@@ -1,6 +1,6 @@
 # ADR 0001: Two mesh engines in the A/B slots, one RIFT 2 face
 
-- **Status:** Proposed. Prototype built and checked on a desk; **not run on hardware.**
+- **Status:** Accepted for hardware qualification; qualified on one T-Deck on 2026-12-13 (see Hardware qualification).
 - **Date:** 2026-12-12
 - **Scope:** RIFT 2 on the original LilyGO T-Deck (ESP32-S3, 16 MB flash, 8 MB OPI PSRAM, SX1262)
 - **Repositories:** KrakenSaten/RIFT (MeshCore fork) and KrakenSaten/UMSHNO (UMSH)
@@ -175,9 +175,11 @@ ROM download mode (trackball held while pressing reset) is always available.
 | `LilyGo_TDeck_rift`, before this work | 1,818,192 B | 219,116 B (66.9% of 327,680) | 90,118 B |
 | `LilyGo_TDeck_rift`, after (no selector shown: stock table) | 1,820,176 B | 219,292 B | 90,118 B |
 | `LilyGo_TDeck_rift_dual` (MeshCore engine) | 1,821,424 B | 219,292 B | 90,118 B |
+| `LilyGo_TDeck_rift_dual`, 2026-12-13 (checked switch, radio seam) | 1,822,512 B | 219,684 B | - |
 | RIFT 2 kit for UMSHNO, bare-metal link | 178 KB (88,682 text + 89,176 rodata) | 28,008 B (232 data + 27,776 bss); +25 KB PSRAM message log, +150 KB PSRAM canvas | - |
 | UMSHNO `firmware-tdeck`, unmodified (`main`) | 3,943,472 B | 187,852 B (34,580 data + 153,272 bss) | 19,820 B (+51,036 Wi-Fi) |
 | UMSHNO `build-tdeck-rift` (RIFT 2 interface, `rift-dual` + `rift-ui`) | 2,658,784 B, 59.7% of `app1` | 212,868 B (+25,016) | 20,064 B (+51,036 Wi-Fi) |
+| UMSHNO `build-tdeck-rift`, 2026-12-13 (logs in PSRAM, r2cfg, radio menu) | 2,664,976 B, 59.8% of `app1` | 192,180 B (32,420 data + 159,760 bss) | 20,044 B (+51,036 Wi-Fi) |
 
 UMSHNO figures: KrakenSaten/UMSHNO#28, Xtensa Rust 1.98.1.0. The RIFT image is
 smaller than UMSHNO's own because RIFT 2 replaces the communicator interface and
@@ -185,25 +187,60 @@ its art. Its stack check passes, but the margin left after `device_task` start-u
 falls from 36,904 B to 11,648 B: RIFT 2's 27 KB of statics come out of the main
 stack. That is the first thing to recover before this is lived with.
 
+Recovered on 2026-12-13 (Xtensa Rust 1.97.0.0, the CI pin): 21 KB of the 27 KB were
+two weak function-local statics in RIFT 1 headers, the air log (12,440 B) and the
+event log (8,716 B), which the UMSHNO engine now builds in PSRAM as it does the
+message log. The kit's zeroed internal RAM is 7,064 B, the main stack 76,464 B, and
+27,824 B remain after `device_task`'s construction (UMSHNO's own interface: 32,424 B;
+before the recovery, with this toolchain: 7,136 B).
+
 `app1` at 4.25 MB holds the UMSHNO engine with 40% to spare, and would also
 hold UMSHNO's own unmodified image (3.9 MB) - which matters for the stock-image
 case the selector accepts.
 
+## Hardware qualification (2026-12-13)
+
+One original T-Deck (ESP32-S3 v0.2, 16 MB quad flash, 8 MB PSRAM), erased once and
+installed with `tools/rift-dual/install.py`. Switches were driven through the real
+screens with bench-only key input (`RIFT_TEST_INPUT`, `rift-qual`); the release
+images lack it. What the earlier list of risks came to:
+
+1. **An esp-hal image boots from `app1` under the IDF 4.4.7 bootloader**: yes, one
+   DROM and one IROM segment, chip revision v0.0-v0.99, `esp_app_desc` found.
+2. **`esp_ota_set_boot_partition()` accepts the espflash image**, and refuses one
+   with a flipped byte ("The UMSHNO image failed its check", MeshCore keeps running).
+3. **Rollback**: a UMSHNO start interrupted before it confirmed left `ota_1`
+   ABORTED, MeshCore booted and said "MeshCore (UMSHNO failed)"; choosing UMSHNO
+   again then worked. A UMSHNO panic before confirming also came back to MeshCore.
+   With `app0` damaged the bootloader started UMSHNO, which refused to switch to it
+   ("MeshCore image failed its check").
+4. **Keyboard C3 and touch after a switch**: both found by UMSHNO on every start
+   (stock keyboard firmware, touch at 0x5D); MeshCore's input after a return was
+   used for every following step. Physical key and touch presses were not made.
+5. **Times**: Restart pressed to UMSHNO confirmed about 3.3 s; UMSHNO to MeshCore
+   reset about 1.3 s after Restart; MeshCore answers a screen request within 3.4 s
+   of a reset.
+6. **Leftover state**: the Arduino restart leaves the second core clocked, which
+   made esp-storage refuse every UMSHNO flash write; UMSHNO now puts it back where
+   a cold boot leaves it. Nothing else carried over was seen to matter.
+
+Three round trips, each engine keeping its own name, radio and display settings
+(MeshCore: RIFTQ-MC, night, screen always on; UMSHNO: RIFTQ-UM, day, screen sleeps)
+across switches, plain restarts and reinstalls. Real LoRa reception on MeshCore
+(the public channel of the local mesh). The UMSHNO engine started with its radio on
+UMSH's North American profile; it now starts on MeshCore EU/UK narrow and its radio
+is chosen from SYSTEM.
+
 ## What has not been verified
 
-Nothing in this milestone has run on a T-Deck. In order of risk:
-
-1. An esp-hal image booting from `app1` under the Arduino core's IDF 4.4.7
-   second-stage bootloader (cache and MMU set-up, the image header's chip revision
-   fields, `esp_app_desc` placement).
-2. `esp_ota_set_boot_partition()` accepting an image built by espflash.
-3. The rollback path end to end: *new* → *pending verify* → confirmed by UMSHNO, and
-   abandoned when it is not.
-4. The keyboard's C3 and the touch controller after a software reset from one
-   engine to the other (UMSHNO can put a C3 running its firmware to sleep).
-5. Boot time of each engine, so the switch can be stated in seconds.
-6. Both engines' coexistence with each other's leftover peripheral state: GPIO
-   10 (peripheral power), the backlight, the SX1262 after `sleep()`.
+- UMSHNO traffic with an independent UMSH peer, and any transmission from either
+  engine: no second UMSH device was on the bench, and nothing was sent on the
+  public MeshCore channel. Left on 869.618 MHz for seven minutes, the UMSHNO
+  engine reported nothing heard.
+- Physical keyboard, trackball and touch input, display dimming and lock: they
+  need a person at the device.
+- UMSHNO frame-counter persistence across a switch is shown only by the switch
+  going ahead (a failed flush now refuses it), not by reading the journal back.
 
 ## Rejected and deferred
 
