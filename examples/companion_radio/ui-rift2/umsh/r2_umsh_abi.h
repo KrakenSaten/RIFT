@@ -65,8 +65,16 @@ struct r2u_radio {
   uint8_t cr;                                    /* 5..8, as 4/5..4/8 */
   int8_t  tx_dbm;
   char    region[16];                            /* the regulatory region in force; "" if none */
+  bool    enabled;                               /* the radio sends and listens */
 };
 bool     r2u_radio(struct r2u_radio* out);
+/* The engine's vetted radio profiles, by index; changing one is the engine's
+ * own setting and it refuses what it does not allow. */
+int      r2u_profile_count(void);
+bool     r2u_profile_name(int index, char* out, size_t cap);
+int      r2u_profile_current(void);              /* -1 when the settings match none */
+bool     r2u_set_profile(int index);
+bool     r2u_set_radio_enabled(bool on);
 
 /* ---- what the radio has heard */
 uint32_t r2u_rx_count(void);

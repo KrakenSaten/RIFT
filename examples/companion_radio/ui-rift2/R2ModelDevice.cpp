@@ -66,7 +66,14 @@ void radioInfo(RadioInfo* o) {
   NodePrefs* p = the_mesh.getNodePrefs();
   o->freq_mhz = p->freq; o->bw_khz = p->bw; o->sf = p->sf; o->cr = p->cr;
   o->tx_dbm = p->tx_power_dbm; o->path_hash_mode = p->path_hash_mode;
+  o->off = false;
 }
+// MeshCore's radio settings are not chosen from SYSTEM (no CAP_RADIO_SET).
+int         radioProfileCount() { return 0; }
+const char* radioProfileName(int) { return NULL; }
+int         radioProfileCurrent() { return -1; }
+bool        radioSetProfile(int) { return false; }
+bool        radioSetEnabled(bool) { return false; }
 void setPathHashMode(uint8_t mode) {
   NodePrefs* p = the_mesh.getNodePrefs();
   p->path_hash_mode = (uint8_t) (mode % 3);

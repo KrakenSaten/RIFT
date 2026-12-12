@@ -52,11 +52,22 @@ size_t   r2u_node_name(char* o, size_t c) { return (size_t) snprintf(o, c, "%s",
 bool     r2u_set_node_name(const char* n) { snprintf(e_name, sizeof(e_name), "%s", n); return true; }
 bool     r2u_self_key(uint8_t o[32]) { for (int i = 0; i < 32; i++) o[i] = (uint8_t) (0x30 + i); return true; }
 size_t   r2u_engine_version(char* o, size_t c) { return (size_t) snprintf(o, c, "UMSHNO 0.1.0"); }
+static bool e_radio_on = false;
+static int  e_profile = 5;
+static const char* const E_PROFILES[] = {
+  "UMSH USA/Canada", "MeshCore EU/UK (narrow)", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11",
+};
 bool     r2u_radio(struct r2u_radio* o) {
   o->freq_mhz = 869.525f; o->bw_khz = 250.0f; o->sf = 11; o->cr = 5; o->tx_dbm = 14;
   snprintf(o->region, sizeof(o->region), "NO");
+  o->enabled = e_radio_on;
   return true;
 }
+int      r2u_profile_count(void) { return 12; }
+bool     r2u_profile_name(int i, char* o, size_t c) { if (i < 0 || i >= 12) return false; snprintf(o, c, "%s", E_PROFILES[i]); return true; }
+int      r2u_profile_current(void) { return e_profile; }
+bool     r2u_set_profile(int i) { if (i < 0 || i >= 12) return false; e_profile = i; return true; }
+bool     r2u_set_radio_enabled(bool on) { e_radio_on = on; return true; }
 uint32_t r2u_rx_count(void) { return e_rx; }
 uint32_t r2u_last_rx_ms(void) { return e_last_rx; }
 float    r2u_last_rssi(void) { return -97.0f; }
@@ -209,6 +220,24 @@ static int selftest() {
   CHECK(e_switches == 1);
   e_meshcore = true;
   key(K_BACK, 8);
+  settle();
+
+  printf("radio\n");
+  shell().go(SPACE_SYSTEM); draw();
+  { Field* f = shell().activeField(); if (f != NULL) f->clear(); }
+  type("radio"); key(K_ENTER);
+  CHECK(shell().sheetUp());                                      // the radio is chosen here on UMSHNO
+  key(K_DOWN); key(K_ENTER);                                     // the first profile
+  CHECK(e_profile == 0 && !e_radio_on);                          // a profile does not turn the radio on
+  { Field* f = shell().activeField(); if (f != NULL) f->clear(); }
+  type("radio"); key(K_ENTER); key(K_ENTER);                     // "Turn the radio on"
+  CHECK(e_radio_on);
+  { Field* f = shell().activeField(); if (f != NULL) f->clear(); }
+  type("radio"); key(K_ENTER);
+  key(K_DOWN, 10); key(K_ENTER);                                 // the last row: the next page
+  CHECK(shell().sheetUp());
+  key(K_DOWN); key(K_ENTER);                                     // its first profile, the tenth
+  CHECK(e_profile == 9);
   settle();
 
   printf("frames\n");

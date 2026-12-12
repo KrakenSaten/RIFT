@@ -38,7 +38,12 @@ static uint8_t s_hash_mode = 1;
 const char* nodeName() { return s_name; }
 void setNodeName(const char* n) { snprintf(s_name, sizeof(s_name), "%s", n); }
 const uint8_t* selfKey() { return s_self; }
-void radioInfo(RadioInfo* o) { o->freq_mhz = 869.618f; o->bw_khz = 62.5f; o->sf = 8; o->cr = 8; o->tx_dbm = 22; o->path_hash_mode = s_hash_mode; }
+void radioInfo(RadioInfo* o) { o->freq_mhz = 869.618f; o->bw_khz = 62.5f; o->sf = 8; o->cr = 8; o->tx_dbm = 22; o->path_hash_mode = s_hash_mode; o->off = false; }
+int         radioProfileCount() { return 0; }
+const char* radioProfileName(int) { return NULL; }
+int         radioProfileCurrent() { return -1; }
+bool        radioSetProfile(int) { return false; }
+bool        radioSetEnabled(bool) { return false; }
 void setPathHashMode(uint8_t m) { s_hash_mode = m; }
 
 bool heardMesh() { return sim_heard; }

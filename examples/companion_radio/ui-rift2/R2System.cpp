@@ -234,6 +234,49 @@ static void flowMeshProtocol() {
   shell().menu("MESH PROTOCOL", it, PROTO_COUNT, onProtoPick, NULL);
 }
 
+// ---- the radio, where the engine lets it be chosen here (CAP_RADIO_SET) ----------
+//
+// The UMSHNO engine starts with its radio off and on UMSH's default profile, which
+// is not a European one: what it sends on and whether it sends at all are the
+// owner's to choose. Profiles are paged, nine at a time, behind the on/off row.
+static int  s_radio_page = 0;
+static char s_radio_names[12][28];
+static void flowRadio();
+
+static void onRadioPick(void*, int id) {
+  if (id == -2) {
+    RadioInfo ri;
+    radioInfo(&ri);
+    if (!radioSetEnabled(ri.off)) { shell().toast("The radio did not take it", 2400, TOAST_WARN); return; }
+    shell().toast(ri.off ? "Radio on" : "Radio off: nothing sent or heard", 2400, TOAST_OK);
+    return;
+  }
+  if (id == -3) { s_radio_page++; flowRadio(); return; }
+  if (!radioSetProfile(id)) { shell().toast("The radio refused that profile", 2400, TOAST_WARN); return; }
+  static char t[56];
+  snprintf(t, sizeof(t), "Radio: %s", radioProfileName(id) ? radioProfileName(id) : "?");
+  shell().toast(t, 2400, TOAST_OK);
+}
+
+static void flowRadio() {
+  MenuItem it[12];
+  int n = 0;
+  RadioInfo ri;
+  radioInfo(&ri);
+  it[n++] = { ri.off ? "Turn the radio on" : "Turn the radio off", -2, ri.off ? "OFF NOW" : "ON NOW", false };
+  const int count = radioProfileCount(), per = 9;
+  if (s_radio_page * per >= count) s_radio_page = 0;
+  const int cur = radioProfileCurrent();
+  for (int i = s_radio_page * per; i < count && i < (s_radio_page + 1) * per; i++) {
+    const char* name = radioProfileName(i);
+    snprintf(s_radio_names[n], sizeof(s_radio_names[n]), "%s", name ? name : "?");
+    it[n] = { s_radio_names[n], i, i == cur ? "IN USE" : "", false };
+    n++;
+  }
+  if ((s_radio_page + 1) * per < count) it[n++] = { "More profiles", -3, "", false };
+  shell().menu("RADIO", it, n, onRadioPick, NULL);
+}
+
 // ---- the list ------------------------------------------------------------------
 enum {
   IT_PROTO = 40,
@@ -282,8 +325,9 @@ class SystemView : public View {
     radioInfo(&ri);
     snprintf(v, sizeof(v), "%d byte%s per hop", ri.path_hash_mode + 1, ri.path_hash_mode == 0 ? "" : "s");
     if (hasCap(CAP_PATHS)) item(IT_HASH, "Path hash size", v);
-    snprintf(v, sizeof(v), "%.3f MHz SF%d %ddBm", ri.freq_mhz, (int) ri.sf, (int) ri.tx_dbm);
-    item(IT_RADIO, "Radio", v, true);
+    if (ri.off) snprintf(v, sizeof(v), "off");
+    else snprintf(v, sizeof(v), "%.3f MHz SF%d %ddBm", ri.freq_mhz, (int) ri.sf, (int) ri.tx_dbm);
+    item(IT_RADIO, "Radio", v, !hasCap(CAP_RADIO_SET));
     if (gpsPresent()) {
       int sats = 0;
       if (!gpsEnabled()) snprintf(v, sizeof(v), "off");
@@ -441,6 +485,7 @@ class SystemView : public View {
         break;
       case IT_NEWCHAN: flowNewChannel(); break;
       case IT_PROTO: flowMeshProtocol(); break;
+      case IT_RADIO: if (hasCap(CAP_RADIO_SET)) { s_radio_page = 0; flowRadio(); } break;
       case IT_DIAG: openDiagnostics(); break;
       case IT_LOG: openEventLog(); break;
       case IT_AIR: openAirLog(); break;

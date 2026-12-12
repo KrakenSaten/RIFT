@@ -55,13 +55,22 @@ void radioInfo(RadioInfo* out) {
   out->cr = r.cr;
   out->tx_dbm = r.tx_dbm;
   out->path_hash_mode = 0;
+  out->off = !r.enabled;
 }
+int radioProfileCount() { return r2u_profile_count(); }
+const char* radioProfileName(int index) {
+  static char name[32];
+  return r2u_profile_name(index, name, sizeof(name)) ? name : NULL;
+}
+int  radioProfileCurrent() { return r2u_profile_current(); }
+bool radioSetProfile(int index) { return r2u_set_profile(index); }
+bool radioSetEnabled(bool on) { return r2u_set_radio_enabled(on); }
 void setPathHashMode(uint8_t) {}
 
 // ---- the network
 bool dualMesh() { return true; }
 uint8_t meshProto() { return PROTO_UMSHNO; }
-uint32_t meshCaps() { return CAP_DIRECT; }
+uint32_t meshCaps() { return CAP_DIRECT | CAP_RADIO_SET; }
 
 bool protoInfo(int p, ProtoInfo* out) {
   memset(out, 0, sizeof(*out));

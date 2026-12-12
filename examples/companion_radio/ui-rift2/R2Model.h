@@ -37,7 +37,9 @@ const char* nodeName();
 void        setNodeName(const char* name);
 const uint8_t* selfKey();        // 32 bytes
 
-struct RadioInfo { float freq_mhz, bw_khz; uint8_t sf, cr; int8_t tx_dbm; uint8_t path_hash_mode; };
+// off: the radio neither sends nor listens (an engine whose radio starts off until
+// it is told otherwise).
+struct RadioInfo { float freq_mhz, bw_khz; uint8_t sf, cr; int8_t tx_dbm; uint8_t path_hash_mode; bool off; };
 void radioInfo(RadioInfo* out);
 void setPathHashMode(uint8_t mode);     // 0..2: one to three bytes a hop
 
@@ -79,7 +81,17 @@ enum {
   CAP_NEW_CHANNEL = 1u << 5,   // channels made and removed on the device
   CAP_RADAR       = 1u << 6,   // passive Wi-Fi and BLE scanning
   CAP_RESET       = 1u << 7,   // factory reset from the device's own settings
+  CAP_RADIO_SET   = 1u << 8,   // the radio's profile, and on or off, chosen on the device
 };
+
+// ---- the radio's profile and switch, where CAP_RADIO_SET says the engine has them.
+// A profile is a vetted frequency, bandwidth and spreading factor with its rules,
+// named by the engine; the engine refuses what its region database does not allow.
+int         radioProfileCount();
+const char* radioProfileName(int index);   // NULL past the end; valid until the next call
+int         radioProfileCurrent();          // -1 when the settings match none
+bool        radioSetProfile(int index);
+bool        radioSetEnabled(bool on);
 uint32_t meshCaps();
 static inline bool hasCap(uint32_t cap) { return (meshCaps() & cap) == cap; }
 

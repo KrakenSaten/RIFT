@@ -19,6 +19,11 @@ bool     r2u_set_node_name(const char* n) { (void) n; return false; }
 bool     r2u_self_key(uint8_t o[32]) { (void) o; return false; }
 size_t   r2u_engine_version(char* o, size_t c) { (void) o; (void) c; return 0; }
 bool     r2u_radio(struct r2u_radio* o) { (void) o; return false; }
+int      r2u_profile_count(void) { return 0; }
+bool     r2u_profile_name(int i, char* o, size_t c) { (void) i; (void) o; (void) c; return false; }
+int      r2u_profile_current(void) { return -1; }
+bool     r2u_set_profile(int i) { (void) i; return false; }
+bool     r2u_set_radio_enabled(bool on) { (void) on; return false; }
 uint32_t r2u_rx_count(void) { return 0; }
 uint32_t r2u_last_rx_ms(void) { return 0; }
 float    r2u_last_rssi(void) { return 0; }
