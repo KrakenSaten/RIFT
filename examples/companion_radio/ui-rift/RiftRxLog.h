@@ -3,6 +3,9 @@
 #include <Arduino.h>
 #include <stdint.h>
 #include <string.h>
+#ifdef RIFT_UMSH
+#include <new>
+#endif
 
 #include "RiftLogic.h"   // RiftTropo, fed from the same path byte
 
@@ -299,10 +302,21 @@ struct RiftRxLog {
 // One instance across both translation units: MyMesh writes it from the packet path,
 // the UI reads it. A function-local static in an inline function is a single object,
 // which a file-scope definition in a header would not be.
+#ifdef RIFT_UMSH
+// On a UMSHNO engine (ui-rift2/umsh/) every byte of zeroed internal RAM comes out
+// of the engine's main stack, so the air log lives in PSRAM there, from the engine's
+// never-freed allocator - one object, as below, built on first use.
+extern "C" void* r2u_big_alloc(size_t bytes);
+inline RiftRxLog& riftRxLog() {
+  static RiftRxLog* log = new (r2u_big_alloc(sizeof(RiftRxLog))) RiftRxLog();
+  return *log;
+}
+#else
 inline RiftRxLog& riftRxLog() {
   static RiftRxLog log;
   return log;
 }
+#endif
 
 // Same reasoning as riftRxLog(): the packet path writes it, the UI reads it, and a
 // function-local static in an inline function is one object across both.

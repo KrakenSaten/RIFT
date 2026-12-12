@@ -5,6 +5,9 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef RIFT_UMSH
+#include <new>
+#endif
 
 // A ring of recent events, readable on SYSTEM -> View log.
 //
@@ -59,10 +62,21 @@ struct RiftEventLog {
 // One instance across both translation units. A function-local static in an inline
 // function is guaranteed to be a single object, which a file-scope definition in a
 // header would not be.
+#ifdef RIFT_UMSH
+// On a UMSHNO engine (ui-rift2/umsh/) every byte of zeroed internal RAM comes out
+// of the engine's main stack, so the event log lives in PSRAM there, from the engine's
+// never-freed allocator - one object, as below, built on first use.
+extern "C" void* r2u_big_alloc(size_t bytes);
+inline RiftEventLog& riftLog() {
+  static RiftEventLog* log = new (r2u_big_alloc(sizeof(RiftEventLog))) RiftEventLog();
+  return *log;
+}
+#else
 inline RiftEventLog& riftLog() {
   static RiftEventLog log;
   return log;
 }
+#endif
 
 // Callers pass a format so the line is built once, here, rather than each site
 // carrying its own buffer. Truncation is silent: a truncated log line is still

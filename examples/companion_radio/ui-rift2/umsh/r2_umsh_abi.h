@@ -10,7 +10,8 @@
  * crosses is below. It is C so that either side can be written in anything that
  * can call C, and so that neither side's types leak into the other.
  *
- *   r2u_*  the engine provides; RIFT 2 calls (R2ModelUmsh.cpp is the only caller)
+ *   r2u_*  the engine provides; RIFT 2 calls (R2ModelUmsh.cpp, and r2u_big_alloc
+ *          from the event and air logs' accessors in ui-rift/)
  *   r2h_*  RIFT 2 provides (R2HostUmsh.cpp); the engine's interface task calls
  *
  * Rules both sides keep:
