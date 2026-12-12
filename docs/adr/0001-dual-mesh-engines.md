@@ -1,0 +1,200 @@
+# ADR 0001: Two mesh engines in the A/B slots, one RIFT 2 face
+
+- **Status:** Proposed. Prototype built and checked on a desk; **not run on hardware.**
+- **Date:** 2026-12-12
+- **Scope:** RIFT 2 on the original LilyGO T-Deck (ESP32-S3, 16 MB flash, 8 MB OPI PSRAM, SX1262)
+- **Repositories:** KrakenSaten/RIFT (MeshCore fork) and KrakenSaten/UMSHNO (UMSH)
+
+## Context
+
+RIFT should let its owner choose MeshCore or UMSHNO in its own settings, with no
+computer, keeping each protocol's identity, keys, contacts, history and radio
+settings apart, and look like one product either way. A restart on switching is
+acceptable; running both at once is not wanted.
+
+### What the source says
+
+| # | Finding | Where |
+|---|---|---|
+| F1 | RIFT is a MeshCore fork on Arduino-ESP32 2.0.17 (ESP-IDF 4.4.7) under PlatformIO. RIFT 2's screens sit behind `R2Model.h`, a link-time seam of 82 free functions with two implementations (device, desk simulator), no vtable | `examples/companion_radio/ui-rift2/R2Model.h`, `design/rift2/ARCHITECTURE.md` |
+| F2 | The seam is MeshCore-shaped: hop-hash routes and their size, adverts near/flood, discovery, repeater and room login, an advert-path cache. About half of it has no UMSH meaning | `R2Model.h` |
+| F3 | UMSHNO's T-Deck firmware is bare-metal Rust: esp-hal 1.2 (a fork pinned at `6477a7b`), embassy, esp-radio with BLE and Wi-Fi coexistence, and its own interface (`umsh-ux-communicator`, ~42k lines) behind its own model trait (`model::Node`) | `firmware-esp32/firmware/tdeck/Cargo.toml`, `firmware-esp32/firmware/esp32-tracker/src/communicator.rs` |
+| F4 | Every RIFT device runs the Arduino core's `default_16MB.csv`: `otadata`, two 6.25 MB app slots, 3.4 MB SPIFFS, 64 KB coredump. The MeshCore engine is 1.82 MB, so `app1` is unused | `boards/t-deck.json`, measured |
+| F5 | The second-stage bootloader is the Arduino core's IDF 4.4.7 build with `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`; the Arduino core confirms its own start in `initArduino()` | `framework-arduinoespressif32/tools/sdk/esp32s3/sdkconfig` |
+| F6 | `CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y`: a MeshCore crash writes the `coredump` row at 0xFF0000. UMSHNO's own T-Deck table keeps `umsh` (identity, frame counters, entropy seed, bonds) at **exactly 0xFF0000**, and `chat` at 0xDF0000, inside RIFT's SPIFFS | same; `firmware-esp32/partitions-umsh-communicator.csv` |
+| F7 | MeshCore's private identity lives in SPIFFS. Moving or resizing SPIFFS loses it | `ui-rift/RiftMsgLog.h` notes, `MyMesh` |
+| F8 | UMSHNO finds `umsh` and `chat` by label, MD5-checks the table, never starts the second core, keeps PHY calibration in RAM, its panic capture in RTC RAM behind a magic, and uses no NVS. It writes nothing outside its two partitions | `crates/umsh-bsp-esp32/src/flash_store.rs`, `panic_capture.rs` |
+| F9 | UMSHNO's security state is runtime-specific: TRNG harvests only while an RF driver proves the radio live, ChaCha12 generators reseeded from a pool, and power-cut-safe journals for identity, device-node counters, entropy seed and BLE bonds | `esp32-tracker/src/entropy.rs`, `journals.rs` |
+| F10 | The pinned `esp-bootloader-esp-idf` can read and write `otadata` (`Ota::set_current_app_partition`, `set_current_ota_state`) | darconeous/esp-hal@6477a7b `esp-bootloader-esp-idf/src/ota.rs` |
+| F11 | Compiled for Xtensa with no exceptions or RTTI, RIFT 2's presentation layer has **no static constructors** and needs only 13 C library functions, 2 libgcc helpers and sized `delete` besides the seam | experiment: `tools/rift-dual/build-umsh-kit.sh` |
+| F12 | The SX1262 and the ST7789 share one SPI bus; the keyboard is an ESP32-C3 at I2C 0x55 which UMSHNO reads in LilyGO's stock key mode as well as with its own C3 firmware | `variants/lilygo_tdeck/platformio.ini`, `crates/umsh-tdeck-peripherals/src/keyboard.rs` |
+| F13 | Both RIFT flash paths already reset the boot choice to `app0`: PlatformIO writes `boot_app0.bin`, and `tools/rift-flash.py` erases `otadata` | `tools/rift-flash.py` |
+
+## Options
+
+**1. One image, both protocols as back ends.** Link UMSHNO's Rust crates into the
+Arduino firmware as a static library and pick a back end at boot.
+*Challenged assumption:* "one binary is simpler". It is not here. UMSHNO's
+guarantees (F9) are properties of its esp-hal runtime, not of its protocol crates:
+the RF-gated entropy harvest, the journals' flash primitive, the embassy timers and
+radio driver. A unified image has to re-host all of them on FreeRTOS and
+ESP-IDF 4.4 - a second, untested integration of UMSHNO that UMSHNO does not
+maintain, in exactly the code the brief says must not lose its guarantees. Both
+stacks' statics share one internal RAM that MeshCore already fills to 67% (see Measurements), and both stacks' secrets share one address space. It saves nothing the
+brief asks for: a restart was acceptable anyway.
+
+**2. Two images, each with its own interface.** Cheapest: UMSHNO's own T-Deck image
+in `app1`. It would work - UMSHNO finds its storage by label (F8) - but switching
+would land in a different product, which the brief rules out, and making it look
+like RIFT means re-drawing RIFT in Rust: two presentation layers to keep in step.
+
+**3. A common runtime with reusable protocol libraries.** Port one protocol to the
+other's runtime (MeshCore to esp-hal, or UMSH to Arduino). Either is a rewrite of
+a protocol stack or of its platform layer, and an unwanted fork of one upstream.
+It is a plausible end state for a future product line, not a foundation to build
+now.
+
+**4. A launcher or custom bootloader.** A third image or a replaced second-stage
+bootloader that offers the choice at power-on. It adds the one component whose
+failure bricks the device, to do what `otadata` already does atomically, with
+rollback (F5, F10).
+
+**5. Chosen: two native engines in the A/B slots, one RIFT 2 face.** Each protocol
+runs in its own project's own runtime, unchanged; RIFT 2's presentation layer is
+built into both, behind the seam it already has.
+
+| | 1 unified | 2 separate UIs | 3 common runtime | 4 launcher | **5 chosen** |
+|---|---|---|---|---|---|
+| Reliability | one crash takes both | each independent | rewrite risk | bootloader risk | each independent; loader rollback |
+| Security | UMSH guarantees re-hosted; shared address space | native | rewrite risk | native | native; hardware-strong isolation |
+| Maintainability | new UMSHNO platform port | two UIs | protocol rewrite | third image | one UI, two thin model adapters |
+| Resources | both stacks' RAM always | minimal | minimal | +1 image | +178 KB flash, +53 KB RAM in the UMSHNO image |
+| UX | seamless | two products | seamless | boot menu | one product; ~seconds to restart |
+
+## Decision
+
+Option 5.
+
+```
+ app0 (ota_0)  MeshCore engine   RIFT 2 + MyMesh/MeshCore, Arduino/IDF 4.4    data: nvs, spiffs
+ app1 (ota_1)  UMSHNO engine     RIFT 2 + UMSHNO, esp-hal/embassy (Rust)        data: chat, umsh
+                     \                   /
+                      R2Model.h  (seam)       R2ModelDevice.cpp | R2ModelUmsh.cpp + r2_umsh_abi.h
+ otadata       which engine boots - the only state the two share
+```
+
+1. **The slot is the protocol.** `app0` holds the MeshCore engine, `app1` the UMSHNO
+   engine. The bootloader's `otadata` record chooses: two sectors,
+   sequence-numbered and CRC'd, so a power cut leaves the old choice or the new one.
+   No new shared record exists to drift, corrupt or be misread.
+2. **The partition table is a superset of the one every device has.** `nvs`,
+   `otadata`, `app0`, `spiffs` and `coredump` keep their offsets and sizes byte for
+   byte; `app1` shrinks to 4.25 MB and the space after it becomes `chat` (1.94 MB)
+   and `umsh` (64 KB), directly beneath SPIFFS and away from the coredump row
+   (F6). `variants/lilygo_tdeck/partitions_rift_dual.csv`, held to all of that by
+   `tools/rift-dual/check_partitions.py`.
+3. **Switching** is Settings → Network → Mesh protocol: a menu, then a confirmation
+   whose default is *Stay*. The engine saves what it holds (MeshCore: pending
+   contacts, the message log), asks the loader to verify and select the other
+   image (`esp_ota_set_boot_partition`, which refuses a missing or damaged image
+   and changes nothing), puts the SX1262 to sleep, and restarts.
+4. **Rollback is the safety net.** The loader marks a newly chosen image
+   *pending verify*. The UMSHNO engine confirms itself only once it is healthy (its
+   storage mounted, radio up, interface drawn); one that crashes or hangs before
+   that is abandoned at the next reset and the loader returns to MeshCore, which
+   then says so in the Network row.
+5. **One face.** RIFT 2's presentation layer compiles into the UMSHNO image from a
+   pinned RIFT revision (`ui-rift2/umsh/`), over a C ABI of 35 engine functions and
+   9 interface entry points (`r2_umsh_abi.h`). No secret crosses it: a channel is
+   an index and a fingerprint, a peer its public key. The seam reports what each
+   protocol has (`meshCaps()`), and screens hide MeshCore-only features on UMSHNO
+   rather than approximate them.
+
+### Consequences
+
+- Each upstream stays independently updateable: MeshCore changes reach `app0`
+  through RIFT as today; UMSHNO changes reach `app1` through UMSHNO's own build,
+  which pins the RIFT revision whose interface it links.
+- Updating one engine never touches the other's slot or data.
+- Exclusive radio ownership is structural: only one engine runs, and each resets
+  the SX1262 as it starts.
+- A switch costs a restart: MeshCore's boot is measured at 5.1 s; UMSHNO's is
+  not yet measured.
+- Two features exist only on one side: RADAR uses the 2.4 GHz radios that the
+  UMSHNO engine gives to BLE and its Wi-Fi bridge, and UMSH has no MeshCore-style
+  route map. Both are hidden on UMSHNO, and MESH says why.
+- The UMSHNO image grows by the presentation layer (measured below) and loses
+  UMSHNO's own communicator interface, unless both are kept selectable.
+
+## Security and persistence
+
+| Concern | How it is handled |
+|---|---|
+| Identity and keys | Each engine keeps its own: MeshCore in SPIFFS (untouched by the migration), UMSHNO in `umsh`. Neither engine has code that reads the other's data partitions |
+| Frame counters, entropy, replay protection | UMSHNO's own journals and RF-gated entropy, unchanged, in its own runtime (F9). Nothing in RIFT touches them, and they cannot reach RIFT 2: the ABI carries no secret |
+| Cross-protocol contamination | Separate address spaces in time (one engine runs at once), separate partitions, no shared NVS (F8), no RTC-retained state in the MeshCore engine |
+| Coredump over counters | `umsh` is not at 0xFF0000 in this layout (F6); the checker enforces it |
+| Unintended transmissions | Before restarting, the MeshCore engine puts the SX1262 to sleep; the next engine resets it before configuring it. Queued MeshCore packets are dropped, not sent under UMSHNO |
+| Accidental identity regeneration | A switch writes only `otadata`. Neither engine erases anything to switch. A first UMSHNO start on empty `umsh` creates an identity - once, as on any new UMSHNO device |
+| Private key export | Unchanged: RIFT strips MeshCore's import and export; UMSHNO's policies are its own |
+| Regulation | Each engine keeps its own radio settings and regional limits; UMSHNO's region database is UMSHNO's. The confirmation does not change any radio parameter |
+
+## Migration and recovery
+
+**From a stock RIFT device:** flash the dual build. Its merged image writes the
+bootloader, the new table and `app0`; it does not reach SPIFFS, so MeshCore keeps
+its identity, contacts, channels, history and `/rift.cfg`. The UMSHNO engine goes
+into `app1`, and `chat` and `umsh` - previously the unused tail of `app1`, holding
+stale bytes - should be erased once before UMSHNO's first start. That erase is the
+one destructive step, it touches nothing that ever held user data, and it is the
+owner's to approve: no tool in this milestone performs it.
+
+**From a standalone UMSHNO T-Deck:** its identity is at 0xFF0000 and its chats at
+0xDF0000. Flashing the dual layout would leave that identity in what becomes the
+coredump row, and the chats inside SPIFFS. A copy tool (read `umsh`, write it to
+0xC80000 before the table changes) is required before such a device is moved, per
+UMSHNO's own rule that persisted state is sacred. Not built in this milestone.
+
+**Back to plain RIFT:** flashing `LilyGo_TDeck_rift` (stock table) leaves MeshCore
+exactly as it was; UMSHNO's data then sits in the unused part of `app1`, harmless
+and recoverable by flashing the dual build again.
+
+**If UMSHNO will not start:** the loader returns to MeshCore at the next reset (4
+above). **If neither engine boots:** both RIFT flash paths select `app0` (F13), and
+ROM download mode (trackball held while pressing reset) is always available.
+
+## Measurements (2026-12-12)
+
+| | Flash (image) | Static DRAM | IRAM |
+|---|---|---|---|
+| `LilyGo_TDeck_rift`, before this work | 1,818,192 B | 219,116 B (66.9% of 327,680) | 90,118 B |
+| `LilyGo_TDeck_rift`, after (no selector shown: stock table) | 1,820,176 B | 219,292 B | 90,118 B |
+| `LilyGo_TDeck_rift_dual` (MeshCore engine) | 1,821,424 B | 219,292 B | 90,118 B |
+| RIFT 2 kit for UMSHNO, bare-metal link | 178 KB (88,682 text + 89,176 rodata) | 53,392 B (232 data + 53,160 bss) | - |
+| UMSHNO T-Deck image | see the UMSHNO pull request | | |
+
+`app1` at 4.25 MB is a provisional size, to be confirmed against the UMSHNO image
+measured with the kit linked in, leaving at least 25% headroom.
+
+## What has not been verified
+
+Nothing in this milestone has run on a T-Deck. In order of risk:
+
+1. An esp-hal image booting from `app1` under the Arduino core's IDF 4.4.7
+   second-stage bootloader (cache and MMU set-up, the image header's chip revision
+   fields, `esp_app_desc` placement).
+2. `esp_ota_set_boot_partition()` accepting an image built by espflash.
+3. The rollback path end to end: *new* → *pending verify* → confirmed by UMSHNO, and
+   abandoned when it is not.
+4. The keyboard's C3 and the touch controller after a software reset from one
+   engine to the other (UMSHNO can put a C3 running its firmware to sleep).
+5. Boot time of each engine, so the switch can be stated in seconds.
+6. Both engines' coexistence with each other's leftover peripheral state: GPIO
+   10 (peripheral power), the backlight, the SX1262 after `sleep()`.
+
+## Rejected and deferred
+
+- Simultaneous operation, more protocols, feature parity: out of scope by brief.
+- A boot-time key to force MeshCore: useful, cheap in the MeshCore engine, deferred
+  until (3) is proven on hardware, since rollback already covers a UMSHNO crash.
+- Migrating standalone UMSHNO devices: specified above, not built.
