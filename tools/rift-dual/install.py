@@ -243,6 +243,15 @@ def main():
                 cmd += [hex(at), path]
             if not call(cmd):
                 fail("VERIFY FAILED: flash does not match what was written; run again")
+            # Again, last: a run that fails part way lets the chip boot whatever is in
+            # flash meanwhile, and an engine that starts writes otadata (the IDF
+            # bootloader itself records ota_0 when it finds the record empty).
+            off, size = LAYOUT["otadata"]
+            dump = os.path.join(work, "otadata.bin")
+            if not (call(base + ["erase_region", hex(off), hex(size)])
+                    and call(base + ["read_flash", hex(off), hex(size), dump], quiet=True)
+                    and open(dump, "rb").read() == bytes([0xFF]) * size):
+                fail("otadata is not empty after the install; run again (or --recover)")
             print("verified. otadata is empty, so MeshCore (app0) boots. %.0f s" % (time.time() - started))
         finally:
             subprocess.call(tool + ["--chip", CHIP, "--port", args.port, "--before", "no_reset",
