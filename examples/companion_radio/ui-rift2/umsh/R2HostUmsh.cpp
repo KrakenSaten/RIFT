@@ -93,6 +93,12 @@ extern "C" void r2h_delivered(uint32_t ticket, uint32_t trip_ms) {
   if (s_ready) r2::appDelivered(ticket, trip_ms);
 }
 
+extern "C" void r2h_notice(const char* text, bool warn) {
+  if (!s_ready || text == NULL) return;
+  riftLogf("engine: %s", text);
+  r2::shell().toast(text, warn ? 4000 : 2400, warn ? r2::TOAST_WARN : r2::TOAST_OK);
+}
+
 // Virtual destructors reference sized delete; nothing in RIFT 2 is ever deleted
 // (every view and sheet lives for the life of the device), so it is never called.
 // Weak, so a real allocator's wins wherever there is one.

@@ -217,6 +217,10 @@ static int selftest() {
   CHECK(n >= 1 && s[0].y0 == 0 && s[n - 1].y1 == R2H_SCREEN_H);  // forced: the whole panel
   n = r2h_frame(false, s, 12, &next);
   CHECK(n == 0);                                                 // nothing moved: nothing on the bus
+  r2h_notice("Switch failed: counters not saved", true);        // an accepted switch the engine abandoned
+  n = r2h_frame(false, s, 12, &next);
+  CHECK(n >= 1);                                                 // ...is said on the panel, not swallowed
+  r2h_notice(NULL, true);                                        // and a NULL notice is ignored
 
   printf("%d checks, %d failed\n", g_checks, g_fail);
   return g_fail != 0;

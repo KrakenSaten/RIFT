@@ -36,7 +36,7 @@
 extern "C" {
 #endif
 
-#define R2U_ABI_VERSION 1u
+#define R2U_ABI_VERSION 2u
 
 /* ======================================================================== *
  * The engine (UMSHNO), called by RIFT 2
@@ -113,7 +113,10 @@ bool     r2u_meshcore_info(char* version, size_t cap);
 /* Asks the engine to restart into MeshCore. false: refused, nothing changed.
  * true: accepted - the engine flushes what it must (its frame counters, which
  * takes awaiting and so cannot happen inside this call), quiets the radio,
- * chooses MeshCore in otadata and restarts, shortly after this returns. */
+ * chooses MeshCore in otadata and restarts, shortly after this returns.
+ * Accepted is not done: should a step fail after this returns, the engine says
+ * so through r2h_notice() - and, if the radio was already stopped, restarts
+ * into UMSHNO rather than MeshCore. */
 bool     r2u_switch_to_meshcore(void);
 
 
@@ -151,6 +154,10 @@ void     r2h_tick(void);                         /* at least once a second */
 void     r2h_incoming_channel(int channel_index, const char* sender_utf8, const char* text_utf8, uint8_t hops);
 void     r2h_incoming_direct(const uint8_t key[32], const char* sender_utf8, const char* text_utf8);
 void     r2h_delivered(uint32_t ticket, uint32_t trip_ms);
+
+/* A short line from the engine to whoever is looking: what became of a request
+ * that could not answer at once (a protocol switch). warn: something failed. */
+void     r2h_notice(const char* text_utf8, bool warn);
 
 #ifdef __cplusplus
 }
