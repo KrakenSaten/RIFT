@@ -330,9 +330,15 @@ bool protoSwitch(int p, const char** why) {
   if (!protoInfo(p, &info)) { *why = "This device has room for one engine only"; return false; }
   if (!info.installed) { *why = "UMSHNO is not installed on this device"; return false; }
   // Everything this engine holds goes to flash before the choice changes, so a
-  // failure past this point loses nothing that a plain restart would keep.
+  // failure past this point loses nothing that a plain restart would keep. The
+  // contact table is written by MeshCore's DataStore, which reports no failure; the
+  // message log does, and a log that did not reach flash stops the switch.
   the_mesh.riftSavePending();
-  if (msgLog().dirty) msgLog().save();
+  if (msgLog().dirty && !msgLog().save()) {
+    riftLogf("network: message log not saved; staying on MeshCore");
+    *why = "Messages could not be saved";
+    return false;
+  }
   // The loader verifies the whole image here - checksum and hash - and refuses
   // one that would not boot. A refusal leaves otadata exactly as it was.
   esp_err_t e = esp_ota_set_boot_partition(engineSlot(p));
@@ -341,10 +347,23 @@ bool protoSwitch(int p, const char** why) {
     *why = "The UMSHNO image failed its check";
     return false;
   }
-  riftLogf("network: restarting into %s %s", protoName(p), info.version);
   // Quiet before the restart: nothing more of MeshCore's goes on the air, and the
-  // other engine resets the radio as it starts.
-  radio_driver.powerOff();
+  // other engine resets the radio as it starts. A radio that will not take the
+  // sleep command is not handed over: the choice goes back to this engine, which
+  // keeps running.
+  if (!radio_driver.sleepConfirmed()) {
+    esp_err_t back = esp_ota_set_boot_partition(esp_ota_get_running_partition());
+    riftLogf("network: radio did not sleep; %s (%s)",
+             back == ESP_OK ? "staying on MeshCore" : "restarting anyway", esp_err_to_name(back));
+    if (back == ESP_OK) {
+      // The command did not take, so the chip is where it was: receiving.
+      *why = "The radio would not stop";
+      return false;
+    }
+    // otadata already names UMSHNO and would not be put back: the restart that
+    // follows is the switch, and UMSHNO resets the radio as it starts.
+  }
+  riftLogf("network: restarting into %s %s", protoName(p), info.version);
   reboot();
   return true;
 #else
