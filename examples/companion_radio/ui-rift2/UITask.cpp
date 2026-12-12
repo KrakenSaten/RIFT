@@ -100,6 +100,28 @@ void riftRequestScreenDump(int nav) {
   s_dump_pending = true;
 }
 
+#ifdef RIFT_TEST_INPUT
+// Keys from the bench (CMD_RIFT_TEST_KEYS), pressed one per loop from loop().
+static volatile uint8_t s_test_keys[64];
+static volatile uint8_t s_test_head = 0, s_test_tail = 0;
+
+void riftInjectKeys(const uint8_t* keys, int n) {
+  for (int i = 0; i < n; i++) {
+    uint8_t next = (uint8_t) ((s_test_tail + 1) % sizeof(s_test_keys));
+    if (next == s_test_head) break;
+    s_test_keys[s_test_tail] = keys[i];
+    s_test_tail = next;
+  }
+}
+
+static uint8_t nextTestKey() {
+  if (s_test_head == s_test_tail) return 0;
+  uint8_t k = s_test_keys[s_test_head];
+  s_test_head = (uint8_t) ((s_test_head + 1) % sizeof(s_test_keys));
+  return k;
+}
+#endif
+
 static void streamFrame() {
   const uint16_t* fb = display.frameBuffer();
   if (fb == NULL) return;
@@ -611,6 +633,9 @@ void UITask::loop() {
   // Keys are acted on before touch is read. The classic loop read both and then
   // dispatched, and had to guard against a tap navigating out from under a key.
   uint8_t k = readInput();
+#ifdef RIFT_TEST_INPUT
+  if (k == 0 && (k = nextTestKey()) != 0) { wake(); stayAwake(); }
+#endif
   if (k != 0) { r2::shell().key(k); refreshNow(); }
   pollTouch();
 

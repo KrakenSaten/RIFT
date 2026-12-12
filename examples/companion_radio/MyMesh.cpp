@@ -2112,6 +2112,12 @@ void MyMesh::handleCmdFrame(size_t len) {
     riftRequestScreenDump(len >= 2 ? (int) cmd_frame[1] : 0xFF);
     return;
   }
+#ifdef RIFT_TEST_INPUT
+  if (cmd_frame[0] == CMD_RIFT_TEST_KEYS && len >= 2) {
+    riftInjectKeys(&cmd_frame[1], len - 1);
+    return;
+  }
+#endif
 #endif
 
   if (cmd_frame[0] == CMD_DEVICE_QUERY && len >= 2) { // sent when app establishes connection
