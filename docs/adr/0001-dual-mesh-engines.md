@@ -66,7 +66,7 @@ built into both, behind the seam it already has.
 | | 1 unified | 2 separate UIs | 3 common runtime | 4 launcher | **5 chosen** |
 |---|---|---|---|---|---|
 | Reliability | one crash takes both | each independent | rewrite risk | bootloader risk | each independent; loader rollback |
-| Security | UMSH guarantees re-hosted; shared address space | native | rewrite risk | native | native; hardware-strong isolation |
+| Security | UMSH guarantees re-hosted; shared address space | native | rewrite risk | native | native; separated by layout and by one engine running at a time, not by hardware (see Security) |
 | Maintainability | new UMSHNO platform port | two UIs | protocol rewrite | third image | one UI, two thin model adapters |
 | Resources | both stacks' RAM always | minimal | minimal | +1 image | +178 KB flash, +28 KB internal RAM in the UMSHNO image |
 | UX | seamless | two products | seamless | boot menu | one product; ~seconds to restart |
@@ -77,7 +77,7 @@ Option 5.
 
 ```
  app0 (ota_0)  MeshCore engine   RIFT 2 + MyMesh/MeshCore, Arduino/IDF 4.4    data: nvs, spiffs
- app1 (ota_1)  UMSHNO engine     RIFT 2 + UMSHNO, esp-hal/embassy (Rust)        data: chat, umsh
+ app1 (ota_1)  UMSHNO engine     RIFT 2 + UMSHNO, esp-hal/embassy (Rust)        data: chat, r2cfg, umsh
                      \                   /
                       R2Model.h  (seam)       R2ModelDevice.cpp | R2ModelUmsh.cpp + r2_umsh_abi.h
  otadata       which engine boots - the only state the two share
@@ -89,7 +89,9 @@ Option 5.
    No new shared record exists to drift, corrupt or be misread.
 2. **The partition table is a superset of the one every device has.** `nvs`,
    `otadata`, `app0`, `spiffs` and `coredump` keep their offsets and sizes byte for
-   byte; `app1` shrinks to 4.25 MB and the space after it becomes `chat` (1.94 MB)
+   byte; `app1` shrinks to 4.25 MB and the space after it becomes `chat` (1.93 MB),
+   `r2cfg` (8 KB: RIFT 2's display settings on the UMSHNO engine, two sectors with
+   one CRC'd, sequence-numbered record, so a power cut keeps the previous one)
    and `umsh` (64 KB), directly beneath SPIFFS and away from the coredump row
    (F6). `variants/lilygo_tdeck/partitions_rift_dual.csv`, held to all of that by
    `tools/rift-dual/check_partitions.py`.
@@ -133,6 +135,7 @@ Option 5.
 | Identity and keys | Each engine keeps its own: MeshCore in SPIFFS (untouched by the migration), UMSHNO in `umsh`. Neither engine has code that reads the other's data partitions |
 | Frame counters, entropy, replay protection | UMSHNO's own journals and RF-gated entropy, unchanged, in its own runtime (F9). Nothing in RIFT touches them, and they cannot reach RIFT 2: the ABI carries no secret |
 | Cross-protocol contamination | Separate address spaces in time (one engine runs at once), separate partitions, no shared NVS (F8), no RTC-retained state in the MeshCore engine |
+| What the partitions are not | **Not a hardware security boundary.** Partitions are a layout convention: the ESP32-S3 enforces no per-partition access control, flash encryption and secure boot are off, and whichever engine runs can read and write all 16 MB - including the other engine's keys. The separation holds because each engine's code only opens its own partitions (reviewed, not enforced), because only one runs at a time, and because both images come from these two repositories. A compromised or malicious image in either slot can read the other protocol's secrets. Hardware-backed separation would need flash encryption with per-engine keys outside flash (e.g. the HMAC/DS peripheral), which neither engine has today |
 | Coredump over counters | `umsh` is not at 0xFF0000 in this layout (F6); the checker enforces it |
 | Unintended transmissions | Before restarting, the MeshCore engine puts the SX1262 to sleep; the next engine resets it before configuring it. Queued MeshCore packets are dropped, not sent under UMSHNO |
 | Accidental identity regeneration | A switch writes only `otadata`. Neither engine erases anything to switch. A first UMSHNO start on empty `umsh` creates an identity - once, as on any new UMSHNO device |
@@ -144,10 +147,12 @@ Option 5.
 **From a stock RIFT device:** flash the dual build. Its merged image writes the
 bootloader, the new table and `app0`; it does not reach SPIFFS, so MeshCore keeps
 its identity, contacts, channels, history and `/rift.cfg`. The UMSHNO engine goes
-into `app1`, and `chat` and `umsh` - previously the unused tail of `app1`, holding
+into `app1`, and `chat`, `r2cfg` and `umsh` - previously the unused tail of `app1`, holding
 stale bytes - should be erased once before UMSHNO's first start. That erase is the
 one destructive step, it touches nothing that ever held user data, and it is the
-owner's to approve: no tool in this milestone performs it.
+owner's to approve: `tools/rift-dual/install.py --erase-umsh-data` performs it, and
+only when asked (`--erase-all` erases the whole chip instead, for a first install
+over anything else). Installation and recovery: `tools/rift-dual/INSTALL.md`.
 
 **From a standalone UMSHNO T-Deck:** its identity is at 0xFF0000 and its chats at
 0xDF0000. Flashing the dual layout would leave that identity in what becomes the
