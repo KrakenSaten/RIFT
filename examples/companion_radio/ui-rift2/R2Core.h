@@ -302,8 +302,10 @@ class Shell {
   bool sheetUp() const { return _sheets > 0; }
 
   void menu(const char* title, const MenuItem* items, int n, MenuFn fn, void* ctx);
+  // `lead` replaces the loss warning for a confirmation that loses nothing - a
+  // restart into the other network - so CANNOT BE UNDONE keeps meaning exactly that.
   void confirm(const char* title, const char* const* lines, int n_lines,
-               const char* safe, const char* danger, ConfirmFn fn, void* ctx);
+               const char* safe, const char* danger, ConfirmFn fn, void* ctx, const char* lead = NULL);
   void input(const char* title, const char* hint, const char* initial, int cap, bool mask,
              InputFn fn, void* ctx, bool nordic = false);
   void info(const char* title, const char* const* lines, int n_lines);

@@ -41,6 +41,48 @@ struct RadioInfo { float freq_mhz, bw_khz; uint8_t sf, cr; int8_t tx_dbm; uint8_
 void radioInfo(RadioInfo* out);
 void setPathHashMode(uint8_t mode);     // 0..2: one to three bytes a hop
 
+// ---- the network: which mesh engine this is, and the way to the other one
+//
+// RIFT runs one mesh protocol at a time, each in an engine of its own - MeshCore in
+// the first app slot, UMSHNO in the second - and both draw this same interface.
+// Choosing the other restarts into it. The choice is the bootloader's otadata
+// record, which is also the only state the two engines share: identities, keys,
+// contacts, messages and radio settings each stay in their own engine's storage.
+// See docs/adr/0001-dual-mesh-engines.md.
+enum { PROTO_MESHCORE = 0, PROTO_UMSHNO = 1, PROTO_COUNT = 2 };
+static inline const char* protoName(int p) { return p == PROTO_UMSHNO ? "UMSHNO" : "MeshCore"; }
+static inline const char* protoTag(int p)  { return p == PROTO_UMSHNO ? "UMSHNO" : "MESHCORE"; }
+
+struct ProtoInfo {
+  bool installed;          // an engine for it is in its slot, and the loader accepts it
+  bool returns;            // that engine can bring you back from its own settings
+  char version[32];        // the engine's own version string; empty when unknown
+};
+bool    dualMesh();                              // this device has the two-engine layout
+uint8_t meshProto();                             // the engine running now
+bool    protoInfo(int p, ProtoInfo* out);
+// Writes the choice and restarts into p, after this engine has saved what it holds.
+// Returns only when it refuses, with a reason for a person in *why.
+bool    protoSwitch(int p, const char** why);
+// True when the other engine was last chosen, did not confirm a healthy start, and
+// the loader brought this one back instead - until that engine is chosen again.
+bool    protoFellBack(int* from);
+
+// What this engine's protocol has, so the screens offer what is real and say
+// plainly what is not, rather than drawing one protocol's features over another.
+enum {
+  CAP_PATHS       = 1u << 0,   // routes as hop hashes, and their size
+  CAP_REPEATERS   = 1u << 1,   // repeater and room login, status, telemetry, CLI
+  CAP_DISCOVER    = 1u << 2,   // ask nodes in range to answer
+  CAP_ADVERT      = 1u << 3,   // announce this node, near or across the mesh
+  CAP_DIRECT      = 1u << 4,   // direct messages to a contact
+  CAP_NEW_CHANNEL = 1u << 5,   // channels made and removed on the device
+  CAP_RADAR       = 1u << 6,   // passive Wi-Fi and BLE scanning
+  CAP_RESET       = 1u << 7,   // factory reset from the device's own settings
+};
+uint32_t meshCaps();
+static inline bool hasCap(uint32_t cap) { return (meshCaps() & cap) == cap; }
+
 // ---- what the radio has heard
 bool     heardMesh();
 uint32_t lastRxMs();

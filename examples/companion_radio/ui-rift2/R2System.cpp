@@ -178,8 +178,65 @@ void toggleChannelMute(int idx) {
   shell().toast(want ? "Muted: no sound, no wake. Unread still counts." : "Notifies again", 2200);
 }
 
+// ---- the network: which mesh this RIFT is on ------------------------------------
+//
+// One protocol at a time, each in its own engine (R2Model.h). Choosing the other is
+// a restart into it, so it is confirmed, the safe button is the default, and the
+// confirmation says what stays where: nothing either engine holds is touched.
+static int s_proto_target = -1;
+
+static void onProtoConfirm(void*, bool yes) {
+  if (!yes || s_proto_target < 0) return;
+  const char* why = NULL;
+  riftLogf("network: %s chosen", protoName(s_proto_target));
+  // On the device this does not return: the engine saves, goes quiet and restarts.
+  if (!protoSwitch(s_proto_target, &why)) { shell().toast(why ? why : "Could not switch", 2400, TOAST_WARN); return; }
+  shell().toast("Restarting on the new network", 2400, TOAST_OK);
+}
+
+static void onProtoPick(void*, int id) {
+  if (id == (int) meshProto()) { shell().toast("Already on this network", 1400); return; }
+  ProtoInfo info;
+  if (!protoInfo(id, &info) || !info.installed) {
+    static const char* const NOT_THERE[] = {
+      "This RIFT has no UMSHNO engine yet.",
+      "It is installed with the dual-mesh image,",
+      "beside MeshCore - nothing here is erased.",
+    };
+    shell().info("UMSHNO NOT INSTALLED", NOT_THERE, 3);
+    return;
+  }
+  s_proto_target = id;
+  static char title[28], l0[52], l1[52];
+  snprintf(title, sizeof(title), "SWITCH TO %s", protoTag(id));
+  snprintf(l0, sizeof(l0), "RIFT restarts on the %s network.", protoName(id));
+  snprintf(l1, sizeof(l1), "%s keeps its identity, contacts,", protoName(meshProto()));
+  const char* lines[6] = { l0, l1, "channels and messages for when you", "come back. Nothing crosses between them." };
+  int n = 4;
+  if (!info.returns) {
+    // UMSHNO's own image runs here, but cannot choose MeshCore from its settings.
+    lines[n++] = "That build has no way back in its menus:";
+    lines[n++] = "restart the device to return here.";
+  }
+  shell().confirm(title, lines, n, "Stay", "Restart", onProtoConfirm, NULL, "A RESTART, NOT A RESET");
+}
+
+static void flowMeshProtocol() {
+  static char hint[PROTO_COUNT][16];
+  MenuItem it[PROTO_COUNT];
+  for (int p = 0; p < PROTO_COUNT; p++) {
+    ProtoInfo info;
+    bool known = protoInfo(p, &info);
+    snprintf(hint[p], sizeof(hint[p]), "%s",
+             p == (int) meshProto() ? "IN USE" : (known && info.installed ? "RESTART" : "NOT INSTALLED"));
+    it[p] = { protoName(p), p, hint[p], false };
+  }
+  shell().menu("MESH PROTOCOL", it, PROTO_COUNT, onProtoPick, NULL);
+}
+
 // ---- the list ------------------------------------------------------------------
 enum {
+  IT_PROTO = 40,
   IT_NAME = 1, IT_THEME, IT_SCREEN, IT_LEGEND, IT_SOUND, IT_BANNER, IT_TIME, IT_TZ, IT_HASH, IT_GPS,
   IT_NEWCHAN, IT_DIAG, IT_LOG, IT_AIR, IT_KEYS, IT_SETUP, IT_RESET, IT_RADIO, IT_ABOUT,
 };
@@ -211,13 +268,20 @@ class SystemView : public View {
   void build() {
     _n = 0;
     char v[48];
+    if (dualMesh()) {
+      section("NETWORK");
+      int from = PROTO_UMSHNO;
+      if (protoFellBack(&from)) snprintf(v, sizeof(v), "%s (%s failed)", protoName(meshProto()), protoName(from));
+      else snprintf(v, sizeof(v), "%s", protoName(meshProto()));
+      item(IT_PROTO, "Mesh protocol", v);
+    }
     section("THIS NODE");
     translate(v, nodeName(), sizeof(v));
     item(IT_NAME, "Name", v);
     RadioInfo ri;
     radioInfo(&ri);
     snprintf(v, sizeof(v), "%d byte%s per hop", ri.path_hash_mode + 1, ri.path_hash_mode == 0 ? "" : "s");
-    item(IT_HASH, "Path hash size", v);
+    if (hasCap(CAP_PATHS)) item(IT_HASH, "Path hash size", v);
     snprintf(v, sizeof(v), "%.3f MHz SF%d %ddBm", ri.freq_mhz, (int) ri.sf, (int) ri.tx_dbm);
     item(IT_RADIO, "Radio", v, true);
     if (gpsPresent()) {
@@ -251,7 +315,8 @@ class SystemView : public View {
     Channel ch;
     for (int i = 0; i < channelSlots(); i++) if (channelAt(i, &ch)) nch++;
     snprintf(v, sizeof(v), "%d of %d in use", nch, channelSlots());
-    item(IT_NEWCHAN, "New channel", v);
+    if (hasCap(CAP_NEW_CHANNEL)) item(IT_NEWCHAN, "New channel", v);
+    else item(IT_NEWCHAN, "Channels", v, true);
 
     section("UNDER THE HOOD");
     int32_t median = 0; int agree = 0;
@@ -273,9 +338,11 @@ class SystemView : public View {
 
     // Alone, under its own heading, last: a row that erases the device must be a
     // deliberate scroll away from one that sets the clock.
-    section("RESET");
-    snprintf(v, sizeof(v), "%d contacts, %d messages", contactCount(), msgLog().count);
-    item(IT_RESET, "Factory reset", v, false, true);
+    if (hasCap(CAP_RESET)) {
+      section("RESET");
+      snprintf(v, sizeof(v), "%d contacts, %d messages", contactCount(), msgLog().count);
+      item(IT_RESET, "Factory reset", v, false, true);
+    }
   }
 
   bool selectable(int i) const { return i >= 0 && i < _n && !_rows[i].section && !_rows[i].readonly; }
@@ -373,6 +440,7 @@ class SystemView : public View {
                       v, 6, false, onTz, NULL);
         break;
       case IT_NEWCHAN: flowNewChannel(); break;
+      case IT_PROTO: flowMeshProtocol(); break;
       case IT_DIAG: openDiagnostics(); break;
       case IT_LOG: openEventLog(); break;
       case IT_AIR: openAirLog(); break;

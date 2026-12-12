@@ -11,6 +11,7 @@
 
 #include <Arduino.h>
 #include "R2App.h"
+#include "R2Dual.h"
 
 uint32_t sim_now_ms = 0;
 uint32_t sim_utc = 1797000000u;          // a plausible clock; 0 makes it "unset"
@@ -207,6 +208,37 @@ bool gpsFix(int32_t* la, int32_t* lo, int* sats) {
 bool cliRescue() { return false; }
 bool factoryReset() { return true; }
 void reboot() { }
+
+// ---- the network: the MeshCore engine, with a UMSHNO engine in the other slot
+// unless a scene says otherwise. A switch is recorded rather than performed.
+}  // namespace r2
+int  sim_umsh_kind = RIFT_DUAL_ENGINE_DUAL;   // what the second slot holds
+int  sim_switched_to = -1;                    // where the last accepted switch went
+bool sim_fell_back = false;
+namespace r2 {
+bool dualMesh() { return true; }
+uint8_t meshProto() { return PROTO_MESHCORE; }
+uint32_t meshCaps() {
+  return CAP_PATHS | CAP_REPEATERS | CAP_DISCOVER | CAP_ADVERT | CAP_DIRECT | CAP_NEW_CHANNEL | CAP_RADAR | CAP_RESET;
+}
+bool protoInfo(int p, ProtoInfo* out) {
+  memset(out, 0, sizeof(*out));
+  if (p == PROTO_MESHCORE) { out->installed = out->returns = true; snprintf(out->version, sizeof(out->version), "RIFT 2.0.0"); return true; }
+  if (p != PROTO_UMSHNO) return false;
+  out->installed = sim_umsh_kind != RIFT_DUAL_ENGINE_NONE;
+  out->returns = sim_umsh_kind == RIFT_DUAL_ENGINE_DUAL;
+  if (out->installed) snprintf(out->version, sizeof(out->version), "0.1.0");
+  return true;
+}
+bool protoSwitch(int p, const char** why) {
+  static const char* unused;
+  if (why == NULL) why = &unused;
+  if (p == PROTO_MESHCORE) { *why = "Already on MeshCore"; return false; }
+  if (sim_umsh_kind == RIFT_DUAL_ENGINE_NONE) { *why = "UMSHNO is not installed on this device"; return false; }
+  sim_switched_to = p;
+  return true;
+}
+bool protoFellBack(int* from) { if (sim_fell_back && from) *from = PROTO_UMSHNO; return sim_fell_back; }
 uint32_t freeHeapKb() { return 142; }
 void sound(int) { }
 bool soundAvailable() { return true; }

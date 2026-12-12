@@ -522,6 +522,7 @@ class ConfirmSheet : public Sheet {
   char _line[6][54];
   int _n = 0;
   char _safe[12], _danger[12];
+  char _lead[40];                 // empty: the loss warning
   int _sel = 0;                   // 0 is the safe button, every time this opens
   ConfirmFn _fn = NULL;
   void* _ctx = NULL;
@@ -535,7 +536,8 @@ class ConfirmSheet : public Sheet {
   int render(Gfx& g, const Rect& r) override {
     // The one form a loss warning takes on this device: the words CANNOT BE
     // UNDONE, what exactly is lost in numbers, and the safe button selected.
-    g.text(R2_BD, r.x, r.y, R2_S_WARN "  CANNOT BE UNDONE", theme.warn);
+    if (_lead[0] != 0) g.text(R2_BD, r.x, r.y, _lead, theme.hi);
+    else g.text(R2_BD, r.x, r.y, R2_S_WARN "  CANNOT BE UNDONE", theme.warn);
     for (int i = 0; i < _n; i++) g.textFit(R2_MD, r.x, r.y + 18 + i * LINE_H, r.w, _line[i], theme.ink);
     int by = r.y + r.h - 20, bx = r.x;
     for (int b = 0; b < 2; b++) {
@@ -671,9 +673,10 @@ void Shell::menu(const char* title, const MenuItem* items, int n, MenuFn fn, voi
 }
 
 void Shell::confirm(const char* title, const char* const* lines, int n_lines,
-                    const char* safe, const char* danger, ConfirmFn fn, void* ctx) {
+                    const char* safe, const char* danger, ConfirmFn fn, void* ctx, const char* lead) {
   ConfirmSheet& sh = confirmSheet();
   snprintf(sh._title, sizeof(sh._title), "%s", title);
+  snprintf(sh._lead, sizeof(sh._lead), "%s", lead ? lead : "");
   if (n_lines > 6) n_lines = 6;
   for (int i = 0; i < n_lines; i++) snprintf(sh._line[i], sizeof(sh._line[i]), "%s", lines[i]);
   sh._n = n_lines;
@@ -743,6 +746,18 @@ static const GlobalCmd GLOBAL_CMDS[] = {
 };
 #define GLOBAL_CMD_COUNT ((int) (sizeof(GLOBAL_CMDS) / sizeof(GLOBAL_CMDS[0])))
 
+// A command whose protocol feature the running engine lacks is not offered at all:
+// one that would only be refused is worse than one that is not there (R2Model.h).
+static bool cmdAvailable(int id) {
+  switch (id) {
+    case CMD_ADVERT_NEAR: case CMD_ADVERT_MESH: return hasCap(CAP_ADVERT);
+    case CMD_DISCOVER:    return hasCap(CAP_DISCOVER);
+    case CMD_NEW_CHANNEL: return hasCap(CAP_NEW_CHANNEL);
+    case CMD_GO_SCAN:     return hasCap(CAP_RADAR);
+    default:              return true;
+  }
+}
+
 class PaletteSheet : public Sheet {
   enum { SRC_VIEW, SRC_GLOBAL, SRC_CONV };
   struct Row { char label[40]; char hint[14]; uint8_t src; bool danger; int id; int score; RiftConvKey conv; };
@@ -785,6 +800,7 @@ class PaletteSheet : public Sheet {
       add(_sink.cmd[i].label, _sink.cmd[i].hint, SRC_VIEW, _sink.cmd[i].id, _sink.cmd[i].danger, NULL);
     for (int i = 0; i < GLOBAL_CMD_COUNT; i++) {
       if (GLOBAL_CMDS[i].id == CMD_GO_UNREAD && !unread().any()) continue;
+      if (!cmdAvailable(GLOBAL_CMDS[i].id)) continue;   // not something this network's protocol does
       add(GLOBAL_CMDS[i].label, GLOBAL_CMDS[i].hint, SRC_GLOBAL, GLOBAL_CMDS[i].id, false, NULL);
     }
     if (!_q.empty()) {

@@ -956,6 +956,13 @@ bool MyMesh::riftCliCommand(const ContactInfo& contact, const char* text, uint32
   return true;
 }
 
+void MyMesh::riftSavePending() {
+  if (dirty_contacts_expiry) {
+    saveContacts();
+    dirty_contacts_expiry = 0;
+  }
+}
+
 bool MyMesh::riftFactoryReset() {
   // Serial goes down first, which is the companion path's reasoning and applies
   // here for a second reason. There it is that a phone app reconnects during the
