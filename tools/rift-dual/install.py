@@ -135,6 +135,17 @@ def check_table(path):
     print("  table    0x%06X  the dual layout, every row where this tool expects it" % TABLE_AT)
 
 
+def call(cmd, quiet=False, attempts=4):
+    """One esptool run, retried: opening the T-Deck's port fails now and then with a
+    transient PermissionError that a retry a few seconds later does not repeat."""
+    for attempt in range(attempts):
+        if subprocess.call(cmd, stdout=subprocess.DEVNULL if quiet else None) == 0:
+            return True
+        if attempt + 1 < attempts:
+            time.sleep(3)
+    return False
+
+
 def chunks(data, at, kb, workdir):
     step = max(4096, kb * 1024 // 4096 * 4096)
     pieces = []
@@ -153,12 +164,7 @@ def write_region(base, name, data, at, workdir, kb=64):
         print("writing %s: %d bytes at 0x%X in %d pieces" % (name, len(data), at, len(pieces)))
         ok = True
         for addr, path in pieces:
-            for attempt in range(4):
-                if subprocess.call(base + ["write_flash", hex(addr), path],
-                                   stdout=subprocess.DEVNULL) == 0:
-                    break
-                time.sleep(3)
-            else:
+            if not call(base + ["write_flash", hex(addr), path], quiet=True):
                 ok = False
                 break
         if ok:
@@ -210,18 +216,18 @@ def main():
         try:
             if args.erase_all:
                 print("erasing the whole chip")
-                if subprocess.call(base + ["erase_flash"]) != 0:
+                if not call(base + ["erase_flash"]):
                     fail("erase_flash failed")
             elif args.erase_umsh_data:
                 for name in ("chat", "r2cfg", "umsh"):
                     off, size = LAYOUT[name]
                     print("erasing %s at 0x%X" % (name, off))
-                    if subprocess.call(base + ["erase_region", hex(off), hex(size)]) != 0:
+                    if not call(base + ["erase_region", hex(off), hex(size)]):
                         fail("could not erase %s" % name)
             off, size = LAYOUT["otadata"]
             # First, so that a run cut short anywhere below leaves a device that
             # boots app0 - or nothing, which ROM download mode always recovers.
-            if subprocess.call(base + ["erase_region", hex(off), hex(size)]) != 0:
+            if not call(base + ["erase_region", hex(off), hex(size)]):
                 fail("could not erase otadata")
             write_region(base, "bootloader", boot, BOOTLOADER_AT, work)
             write_region(base, "table", open(args.table, "rb").read(), TABLE_AT, work)
@@ -235,7 +241,7 @@ def main():
             cmd = base + ["verify_flash"]
             for at, path in regions:
                 cmd += [hex(at), path]
-            if subprocess.call(cmd) != 0:
+            if not call(cmd):
                 fail("VERIFY FAILED: flash does not match what was written; run again")
             print("verified. otadata is empty, so MeshCore (app0) boots. %.0f s" % (time.time() - started))
         finally:
