@@ -68,7 +68,7 @@ built into both, behind the seam it already has.
 | Reliability | one crash takes both | each independent | rewrite risk | bootloader risk | each independent; loader rollback |
 | Security | UMSH guarantees re-hosted; shared address space | native | rewrite risk | native | native; hardware-strong isolation |
 | Maintainability | new UMSHNO platform port | two UIs | protocol rewrite | third image | one UI, two thin model adapters |
-| Resources | both stacks' RAM always | minimal | minimal | +1 image | +178 KB flash, +53 KB RAM in the UMSHNO image |
+| Resources | both stacks' RAM always | minimal | minimal | +1 image | +178 KB flash, +28 KB internal RAM in the UMSHNO image |
 | UX | seamless | two products | seamless | boot menu | one product; ~seconds to restart |
 
 ## Decision
@@ -170,7 +170,7 @@ ROM download mode (trackball held while pressing reset) is always available.
 | `LilyGo_TDeck_rift`, before this work | 1,818,192 B | 219,116 B (66.9% of 327,680) | 90,118 B |
 | `LilyGo_TDeck_rift`, after (no selector shown: stock table) | 1,820,176 B | 219,292 B | 90,118 B |
 | `LilyGo_TDeck_rift_dual` (MeshCore engine) | 1,821,424 B | 219,292 B | 90,118 B |
-| RIFT 2 kit for UMSHNO, bare-metal link | 178 KB (88,682 text + 89,176 rodata) | 53,392 B (232 data + 53,160 bss) | - |
+| RIFT 2 kit for UMSHNO, bare-metal link | 178 KB (88,682 text + 89,176 rodata) | 28,008 B (232 data + 27,776 bss); +25 KB PSRAM message log, +150 KB PSRAM canvas | - |
 | UMSHNO T-Deck image | see the UMSHNO pull request | | |
 
 `app1` at 4.25 MB is a provisional size, to be confirmed against the UMSHNO image

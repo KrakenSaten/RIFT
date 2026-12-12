@@ -35,7 +35,9 @@ an engine that does nothing, with no C library, no C++ runtime and no start-up
 code. It fails if anything beyond `r2_umsh_abi.h` is needed, or if a static
 constructor appears - a Rust image runs none. Measured on 2026-12-12: 88,662 B of
 code, 89,176 B of read-only data (the fonts are most of it), 232 B of data and
-53,160 B of zeroed RAM, of which the message log is 25 KB.
+27,776 B of zeroed internal RAM. The message log's 25 KB is allocated from PSRAM
+here (on the MeshCore engine it stays internal, for its flash writes); the air log
+(12 KB) and the event log (9 KB) are most of what remains.
 
 ## Rules the engine keeps
 
