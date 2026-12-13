@@ -51,12 +51,15 @@ device comes back up in MeshCore.
 | Neither engine starts, or the image is unknown | `install.py --port COMx --recover`: bootloader, table and MeshCore only, `otadata` erased. |
 | The port does not answer at all | ROM download mode: hold the trackball pressed while pressing reset, then run `--recover` again. ROM download mode cannot be overwritten by any of this. |
 | A write failed part way | Run the same command again before power-cycling; it starts each region over. |
+| You chose UMSHNO and MeshCore came back, with no "UMSHNO failed" | The device was reset while UMSHNO confirmed itself, in its first seconds: power, the reset button, or a PC opening the serial port with DTR/RTS toggled. Choose UMSHNO again. |
 
 ## Qualification builds (bench only, never installed for use)
 
 - MeshCore: `PLATFORMIO_BUILD_FLAGS=-DRIFT_TEST_INPUT pio run -e LilyGo_TDeck_rift_dual`
   adds `CMD_RIFT_TEST_KEYS` (0xF1) on the USB companion link: keys pressed as typed.
 - UMSHNO: `RIFT_FEATURES=rift-dual,rift-ui,rift-qual make build-tdeck-rift` adds the debug log on USB,
-  keys (`ESC R K key`) and a panel dump (`ESC R S`), outside ULCP's frames.
+  keys (`ESC R K key`), a panel dump (`ESC R S`) and a memory report (`ESC R M`: least main
+  stack left since the last report and since boot, internal heap, the node key's first bytes),
+  outside ULCP's frames. Open the port with DTR and RTS low: toggling them resets the chip.
 
 Both reach only what the device's own keys reach. Release images have neither.

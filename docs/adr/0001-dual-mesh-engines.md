@@ -194,6 +194,24 @@ message log. The kit's zeroed internal RAM is 7,064 B, the main stack 76,464 B, 
 27,824 B remain after `device_task`'s construction (UMSHNO's own interface: 32,424 B;
 before the recovery, with this toolchain: 7,136 B).
 
+Those figures come from the stack check, which cannot see calls through a vtable,
+and RIFT 2's screens are C++ objects. So the stack was then measured on the device
+(2026-12-13, UMSHNO `rift-qual` build, which has 2,992 B less main stack than the
+release image because of its debug log): UMSHNO's `memory_probe` paints the main
+stack at boot, and the interface task reads back how much was never written.
+
+| Main stack, `rift-qual` build: 73,440 B | Least left free |
+|---|---|
+| Through bring-up, `device_task` construction included (once, at boot) | 24,480 B |
+| From the interface's start onwards: every tab, menu, thread, a 100-character draft, the air and event logs, diagnostics, theme changes saved to `r2cfg`, SYSTEM and the switch dialog | 41,292 B |
+| The same, most of the time (the 41,292 B recurs every minute or two whatever is on screen, which points to UMSHNO's node rather than RIFT 2) | 50,000 B |
+
+Both leave far more than the 4 KB the stack check keeps for interrupts. The deepest
+frames that keep running are UMSHNO's own and unchanged (`device_task` 19 KB per
+poll, `node_dev_sync` 12.5 KB, the MAC's `insert_identity` 11.6 KB when a new peer
+is heard). The last could not be reached without a UMSH peer on the air; it is the
+same code with the same depth as in UMSHNO's own image, which has 4.6 KB more stack.
+
 `app1` at 4.25 MB holds the UMSHNO engine with 40% to spare, and would also
 hold UMSHNO's own unmodified image (3.9 MB) - which matters for the stock-image
 case the selector accepts.
@@ -226,10 +244,28 @@ images lack it. What the earlier list of risks came to:
 
 Three round trips, each engine keeping its own name, radio and display settings
 (MeshCore: RIFTQ-MC, night, screen always on; UMSHNO: RIFTQ-UM, day, screen sleeps)
-across switches, plain restarts and reinstalls. Real LoRa reception on MeshCore
+across switches, plain restarts and reinstalls. MeshCore's screen has since been set
+back to sleep when idle. On the second day three more round trips, through
+two more reinstalls that kept the data: each engine's public key read back after
+every switch was the same (MeshCore's over its companion link, UMSHNO's from the
+bench report; both public). Real LoRa reception on MeshCore
 (the public channel of the local mesh). The UMSHNO engine started with its radio on
 UMSH's North American profile; it now starts on MeshCore EU/UK narrow and its radio
 is chosen from SYSTEM.
+
+7. **A reset while an engine confirms itself loses the choice of that engine.**
+   Seen once: a reset within about 100 ms of UMSHNO's interface coming up, when it
+   confirms itself, left `otadata` with
+   only MeshCore's old record, and MeshCore booted with nothing to say UMSHNO had
+   been chosen. Confirming rewrites the current `otadata` record in place (erase,
+   then write), as ESP-IDF's own confirm does, and as the IDF bootloader does when it marks a new image PENDING_VERIFY. A reset
+   inside that window of some tens of milliseconds, once per switch, therefore
+   lands on the other engine's record, never on no engine. Changing UMSHNO's confirm
+   alone would not close it, so it is recorded, not changed.
+8. **What reset the device there was the PC.** Opening and closing the T-Deck's
+   USB serial port with the usual DTR/RTS handling resets the chip through the
+   USB-Serial-JTAG peripheral (seen under UMSHNO). Tools that only open the port
+   should leave DTR and RTS low; `install.py` resets on purpose.
 
 ## What has not been verified
 
@@ -241,6 +277,8 @@ is chosen from SYSTEM.
   need a person at the device.
 - UMSHNO frame-counter persistence across a switch is shown only by the switch
   going ahead (a failed flush now refuses it), not by reading the journal back.
+- The depth of UMSHNO's peer insertion with RIFT 2's smaller main stack: it needs
+  a UMSH peer on the air (see Measurements).
 
 ## Rejected and deferred
 
