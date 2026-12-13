@@ -6,6 +6,7 @@
 // branch that is not about translating one type into another, it is in the wrong
 // file.
 
+#include "R2FallbackMemo.h"
 #include <Arduino.h>
 #include "R2App.h"
 #include "../MyMesh.h"
@@ -287,6 +288,10 @@ static const esp_partition_t* engineSlot(int p) {
 }
 #endif
 
+#ifdef RIFT_DUAL_MESH
+static FallbackMemo s_fell_back;
+#endif
+
 bool dualMesh() {
 #ifdef RIFT_DUAL_MESH
   // Read from the table on the device, not assumed from the build: this image
@@ -349,6 +354,7 @@ bool protoSwitch(int p, const char** why) {
   // The loader verifies the whole image here - checksum and hash - and refuses
   // one that would not boot. A refusal leaves otadata exactly as it was.
   esp_err_t e = esp_ota_set_boot_partition(engineSlot(p));
+  s_fell_back.forget();   // otadata may have changed: the aborted record may be gone
   if (e != ESP_OK) {
     riftLogf("network: %s refused by the loader (%s)", protoName(p), esp_err_to_name(e));
     *why = "The UMSHNO image failed its check";
@@ -360,6 +366,7 @@ bool protoSwitch(int p, const char** why) {
   // keeps running.
   if (!radio_driver.sleepConfirmed()) {
     esp_err_t back = esp_ota_set_boot_partition(esp_ota_get_running_partition());
+    s_fell_back.forget();
     riftLogf("network: radio did not sleep; %s (%s)",
              back == ESP_OK ? "staying on MeshCore" : "restarting anyway", esp_err_to_name(back));
     if (back == ESP_OK) {
@@ -383,13 +390,15 @@ bool protoFellBack(int* from) {
 #ifdef RIFT_DUAL_MESH
   // The loader marks the second slot aborted when its engine was started and did
   // not confirm it was healthy before the next restart - and comes back here. The
-  // mark stays until UMSHNO is chosen again, which is what this reports.
+  // mark stays until UMSHNO is chosen again, which is what this reports. Asked once
+  // per boot (see R2FallbackMemo.h): the question validates the whole UMSHNO image.
   if (!dualMesh()) return false;
-  const esp_partition_t* bad = esp_ota_get_last_invalid_partition();
-  if (bad != NULL && bad->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_1) {
-    if (from) *from = PROTO_UMSHNO;
-    return true;
-  }
+  bool fell = s_fell_back.get([] {
+    const esp_partition_t* bad = esp_ota_get_last_invalid_partition();
+    return bad != NULL && bad->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_1;
+  });
+  if (fell && from) *from = PROTO_UMSHNO;
+  return fell;
 #else
   (void) from;
 #endif

@@ -51,7 +51,10 @@ device comes back up in MeshCore.
 | Neither engine starts, or the image is unknown | `install.py --port COMx --recover`: bootloader, table and MeshCore only, `otadata` erased. |
 | The port does not answer at all | ROM download mode: hold the trackball pressed while pressing reset, then run `--recover` again. ROM download mode cannot be overwritten by any of this. |
 | A write failed part way | Run the same command again before power-cycling; it starts each region over. |
-| You chose UMSHNO and MeshCore came back, with no "UMSHNO failed" | The device was reset while UMSHNO confirmed itself, in its first seconds: power, the reset button, or a PC opening the serial port with DTR/RTS toggled. Choose UMSHNO again. |
+| You chose UMSHNO and MeshCore came back | The device was reset in UMSHNO's first seconds, while the loader or UMSHNO wrote `otadata`: power, the reset button, or a PC opening the serial port with DTR/RTS toggled. NETWORK says "UMSHNO failed" when the loader rolled the start back, and nothing when the reset tore the loader's own write. Either way both engines' data is intact: choose UMSHNO again. |
+| UMSHNO logs "otadata sector N is damaged", or says "A damaged boot record was replaced" | A write to `otadata` was interrupted. The loader passes a damaged sector over and follows the other; UMSHNO replaces the damaged one with its next record (confirming itself, or choosing MeshCore) and never writes over the choice in force. Nothing to do. |
+| UMSHNO says "Boot record could not be read" | The switch was refused before anything stopped; UMSHNO keeps running. If it persists, erase `otadata` (below): MeshCore starts. |
+| An engine that has run before now crashes or hangs at every start | A confirmed engine is not rolled back, and there is no boot-time key yet. Erase `otadata` to start MeshCore, keeping every engine's data: `python -m esptool --chip esp32s3 -p COMx erase_region 0xe000 0x2000` (from ROM download mode if the port does not answer). If MeshCore is the one crashing, `install.py --recover` rewrites it, data kept. |
 
 ## Qualification builds (bench only, never installed for use)
 

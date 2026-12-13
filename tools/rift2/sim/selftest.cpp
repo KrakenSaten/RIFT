@@ -410,6 +410,32 @@ static void openProtocolMenu() {
   press(K_ENTER);
 }
 static void clearFilter() { while (shell().sheetUp()) shell().close(); press(K_BACK, 8); settle(); }
+// SYSTEM asks whether this boot fell back from UMSHNO on every frame and every key,
+// and on the device the loader's answer validates the whole UMSHNO image: it is
+// asked once, and again only after a switch writes otadata.
+extern int sim_fellback_probes;
+void simFellBackChanged();
+static void testFallbackAskedOnce() {
+  sim_fell_back = true; simFellBackChanged(); sim_fellback_probes = 0;
+  shell().go(SPACE_SYSTEM);
+  for (int i = 0; i < 20; i++) shell().render();
+  press(K_DOWN); press(K_UP);
+  CHECK(sim_fellback_probes == 1);
+  int from = -1;
+  CHECK(protoFellBack(&from) && from == PROTO_UMSHNO);           // still known, and right
+  CHECK(sim_fellback_probes == 1);
+  openProtocolMenu();
+  press(K_DOWN); press(K_ENTER); press(K_RIGHT);
+  sim_fell_back = false;                                         // what the switch leaves behind
+  press(K_ENTER);                                                // RESTART: otadata written
+  CHECK(sim_switched_to == PROTO_UMSHNO);
+  shell().go(SPACE_SYSTEM); shell().render();
+  CHECK(sim_fellback_probes == 2);                               // asked afresh after the write
+  CHECK(!protoFellBack(NULL) && sim_fellback_probes == 2);
+  sim_switched_to = -1;
+  clearFilter();
+}
+
 static void testNetwork() {
   printf("network\n");
   settle();
@@ -453,6 +479,7 @@ static void testNetwork() {
   CHECK(riftDualSelectedSlot(1, true, 2, true, 2) == 1);                            // a switch: seq 2
   CHECK(riftDualSelectedSlot(3, true, 2, false, 2) == 0);                           // and back: seq 3
   CHECK(riftDualSelectedSlot(3, false, 2, true, 2) == 1);                           // a torn write keeps the old choice
+  testFallbackAskedOnce();
 }
 
 static void testFlush() {

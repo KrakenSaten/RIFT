@@ -26,8 +26,9 @@
 # table puts it: that is this table's coredump row, and a MeshCore crash would
 # write its core dump over UMSHNO's frame counters.
 #
-# Which engine boots is the otadata record (two sectors, sequence-numbered, CRC'd,
-# written atomically by either engine). It is the only state the two share.
+# Which engine boots is the otadata record (two sectors, sequence-numbered, CRC'd;
+# a new choice is written beside the current one, not over it). It is the only
+# state the two share.
 #
 # tools/rift-dual/check_partitions.py holds this file to every claim above.
 #

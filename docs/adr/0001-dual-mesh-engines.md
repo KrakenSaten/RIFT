@@ -56,8 +56,8 @@ now.
 
 **4. A launcher or custom bootloader.** A third image or a replaced second-stage
 bootloader that offers the choice at power-on. It adds the one component whose
-failure bricks the device, to do what `otadata` already does atomically, with
-rollback (F5, F10).
+failure bricks the device, to do what `otadata` already does, with rollback
+(F5, F10).
 
 **5. Chosen: two native engines in the A/B slots, one RIFT 2 face.** Each protocol
 runs in its own project's own runtime, unchanged; RIFT 2's presentation layer is
@@ -84,9 +84,13 @@ Option 5.
 ```
 
 1. **The slot is the protocol.** `app0` holds the MeshCore engine, `app1` the UMSHNO
-   engine. The bootloader's `otadata` record chooses: two sectors,
-   sequence-numbered and CRC'd, so a power cut leaves the old choice or the new one.
-   No new shared record exists to drift, corrupt or be misread.
+   engine. The bootloader's `otadata` record chooses: two sectors, each one
+   sequence-numbered, CRC'd record. A new choice goes into the sector that does not
+   hold the current one, so a power cut while it is written leaves the old choice.
+   Not every write is like that: the bootloader marks a newly chosen image
+   PENDING_VERIFY in place, and MeshCore confirms itself in place (see *Pre-merge
+   audit* for what that leaves). No new shared record exists to drift, corrupt or
+   be misread.
 2. **The partition table is a superset of the one every device has.** `nvs`,
    `otadata`, `app0`, `spiffs` and `coredump` keep their offsets and sizes byte for
    byte; `app1` shrinks to 4.25 MB and the space after it becomes `chat` (1.93 MB),
@@ -255,13 +259,13 @@ is chosen from SYSTEM.
 
 7. **A reset while an engine confirms itself loses the choice of that engine.**
    Seen once: a reset within about 100 ms of UMSHNO's interface coming up, when it
-   confirms itself, left `otadata` with
-   only MeshCore's old record, and MeshCore booted with nothing to say UMSHNO had
-   been chosen. Confirming rewrites the current `otadata` record in place (erase,
-   then write), as ESP-IDF's own confirm does, and as the IDF bootloader does when it marks a new image PENDING_VERIFY. A reset
-   inside that window of some tens of milliseconds, once per switch, therefore
-   lands on the other engine's record, never on no engine. Changing UMSHNO's confirm
-   alone would not close it, so it is recorded, not changed.
+   confirms itself, left `otadata` with only MeshCore's old record, and MeshCore
+   booted with nothing to say UMSHNO had been chosen. UMSHNO then rewrote its record
+   in place to confirm it (erase, then write). It no longer does: since the
+   pre-merge audit it confirms with a new record in the other sector, so a reset
+   there leaves its pending record, which the bootloader rolls back with "UMSHNO
+   failed" on SYSTEM. The in-place writes that remain are ESP-IDF's (see *Pre-merge
+   audit*).
 8. **What reset the device there was the PC.** Opening and closing the T-Deck's
    USB serial port with the usual DTR/RTS handling resets the chip through the
    USB-Serial-JTAG peripheral (seen under UMSHNO). Tools that only open the port
@@ -315,6 +319,64 @@ transfer of the first frame drawn after it; mean / worst, in ms:
   owner's call, on the device.
 - **Owner's evaluation** of the fixed release images on the device (UMSHNO
   `0eb0561`): UMSHNO now feels the same as MeshCore.
+
+## Pre-merge audit (2026-12-13)
+
+An independent pre-merge audit (Fabel 5.2) reviewed RIFT `c04401b9`, UMSHNO
+`0eb0561c` and the RIFT pin `7e25085`, found no code-level merge blocker, and
+confirmed two defects, both corrected before merge:
+
+- **U-1, a damaged `otadata` record stopped UMSHNO from switching back.** The pinned
+  `esp-bootloader-esp-idf` reads both sectors for every operation and gives up when
+  either is neither erased nor CRC-valid - what an interrupted erase or write
+  leaves. The bootloader passes such a sector over, but UMSHNO could then neither
+  confirm itself nor choose MeshCore, and only a USB reinstall brought MeshCore
+  back. UMSHNO now reads `otadata` itself (`umsh_tdeck_peripherals::otadata`, host
+  tested): each sector is erased, invalid or valid; the choice is the bootloader's
+  (the valid, not aborted or invalid record with the highest sequence); and every
+  write is one whole record, numbered above every valid one, into the sector that
+  does not hold that choice, then read back. The choice in force is never erased or
+  rewritten, so an interrupted write - including one replacing a damaged sector -
+  leaves it as it was, and the next write goes to the same sector again. The switch
+  reads and plans its record before it stops the radio, so an unreadable `otadata`
+  refuses the switch ("Boot record could not be read") with the radio running; a
+  write that does not read back restarts into UMSHNO, whose choice still stands. A
+  damaged sector is logged, and replacing one while confirming says so on the panel.
+- **R-1, SYSTEM validated the whole UMSHNO image on every frame after a rollback.**
+  `SystemView::build()` runs on every frame and key and called `protoFellBack()`,
+  whose `esp_ota_get_last_invalid_partition()` hashes the whole aborted image (2.6
+  MB) whenever an aborted record is there. The answer is now taken once
+  (`R2FallbackMemo.h`) and asked again only after this engine writes `otadata`; the
+  simulator self-test counts the questions.
+
+**What still interrupts.** ESP-IDF's own writes rewrite a record in place: the
+bootloader marking a newly chosen image PENDING_VERIFY (and ABORTED on the restart
+after a failed start), and MeshCore confirming itself. A reset inside one of those
+windows (tens of milliseconds, once per switch) loses that record, and the
+bootloader follows the other sector's - the engine switched from, or `app0` when
+there is none - so the device always starts an engine. When UMSHNO's confirm is
+interrupted, the bootloader rolls it back at the next start, as for any start that
+did not confirm. The bootloader is not changed (option 4).
+
+**A confirmed engine that crashes at every start is not rolled back.** Rollback
+covers an engine until it confirms itself; one that later fails on every start (a
+fault in its own data, say) is started again and again. There is no boot-time key
+to choose the other engine yet (X-1): the way out is USB, `install.py --recover`
+or erasing `otadata` (`tools/rift-dual/INSTALL.md`), which keeps both engines' data.
+
+**Deferred** to the next milestone, the first four before any public distribution:
+
+| | Finding |
+|---|---|
+| U-3 | Direct conversations matched on the full public key, not its first bytes |
+| U-4 | UMSHNO's message history restored into RIFT 2's interface at start |
+| L-1 | Upstream and font licence notices the images require |
+| I-1 | The installer validating a device's existing partition layout before writing |
+| X-1 | A physical boot-time choice of engine, for recovery without USB |
+| R-2 | MeshCore accepting an unsupported standalone UMSHNO image in `app1` |
+| C-1 | More integration and installer coverage in CI |
+| U-2 | The C ABI version checked at compile time, not only at start |
+| B-1 | Reproducible toolchains and build artifacts |
 
 ## What has not been verified
 

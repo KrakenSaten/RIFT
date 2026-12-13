@@ -12,6 +12,7 @@
 #include <Arduino.h>
 #include "R2App.h"
 #include "R2Dual.h"
+#include "R2FallbackMemo.h"
 
 uint32_t sim_now_ms = 0;
 uint32_t sim_utc = 1797000000u;          // a plausible clock; 0 makes it "unset"
@@ -220,6 +221,12 @@ void reboot() { }
 int  sim_umsh_kind = RIFT_DUAL_ENGINE_DUAL;   // what the second slot holds
 int  sim_switched_to = -1;                    // where the last accepted switch went
 bool sim_fell_back = false;
+int  sim_fellback_probes = 0;                 // how often the loader was asked
+namespace r2 {
+// As on the device: asked once, and again only after otadata is written.
+static FallbackMemo s_fell_back;
+}  // namespace r2
+void simFellBackChanged() { r2::s_fell_back.forget(); }
 namespace r2 {
 bool dualMesh() { return true; }
 uint8_t meshProto() { return PROTO_MESHCORE; }
@@ -241,9 +248,14 @@ bool protoSwitch(int p, const char** why) {
   if (p == PROTO_MESHCORE) { *why = "Already on MeshCore"; return false; }
   if (sim_umsh_kind == RIFT_DUAL_ENGINE_NONE) { *why = "UMSHNO is not installed on this device"; return false; }
   sim_switched_to = p;
+  s_fell_back.forget();                       // the device wrote otadata here
   return true;
 }
-bool protoFellBack(int* from) { if (sim_fell_back && from) *from = PROTO_UMSHNO; return sim_fell_back; }
+bool protoFellBack(int* from) {
+  bool fell = s_fell_back.get([] { sim_fellback_probes++; return sim_fell_back; });
+  if (fell && from) *from = PROTO_UMSHNO;
+  return fell;
+}
 uint32_t freeHeapKb() { return 142; }
 void sound(int) { }
 bool soundAvailable() { return true; }

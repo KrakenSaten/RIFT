@@ -172,6 +172,7 @@ static void seedMessages() {
 
 extern int sim_umsh_kind;
 extern bool sim_fell_back;
+void simFellBackChanged();
 struct Scene { const char* name; std::function<void()> run; };
 
 static void reset() {
@@ -253,7 +254,8 @@ int main(int argc, char** argv) {
                             frame("network-stock"); sim_umsh_kind = RIFT_DUAL_ENGINE_DUAL; } },
     { "network-missing", [] { sim_umsh_kind = RIFT_DUAL_ENGINE_NONE; shell().go(SPACE_SYSTEM); key(K_ENTER); key(K_DOWN); key(K_ENTER);
                               frame("network-missing"); sim_umsh_kind = RIFT_DUAL_ENGINE_DUAL; } },
-    { "network-fellback", [] { sim_fell_back = true; shell().go(SPACE_SYSTEM); frame("network-fellback"); sim_fell_back = false; } },
+    { "network-fellback", [] { sim_fell_back = true; simFellBackChanged(); shell().go(SPACE_SYSTEM); frame("network-fellback");
+                               sim_fell_back = false; simFellBackChanged(); } },
     { "channel-new", [] { flowNewChannel(); type("hytta"); frame("channel-new"); } },
     { "channel-kind", [] { flowNewChannel(); type("hytta"); key(K_ENTER); key(K_DOWN); frame("channel-kind"); } },
     { "channel-key", [] { flowNewChannel(); type("hytta"); key(K_ENTER); key(K_DOWN); key(K_ENTER); frame("channel-key"); key(K_ENTER); removeChannel(5); } },
