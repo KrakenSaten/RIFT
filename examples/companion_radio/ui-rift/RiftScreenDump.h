@@ -31,3 +31,14 @@
 
 // Called from MyMesh's command parser; the UI does the work after its next render.
 void riftRequestScreenDump(int nav);
+
+// Bench command for hardware qualification, compiled only with -D RIFT_TEST_INPUT
+// (never in a release image): the bytes after the command are RIFT 2 key codes,
+// pressed one per UI loop as if typed. It reaches only what the keys already reach.
+#define CMD_RIFT_TEST_KEYS    0xF1
+// The answer is one frame: this code, then a line of text (see riftPerfReport).
+#define CMD_RIFT_TEST_PERF    0xF2
+#ifdef RIFT_TEST_INPUT
+void riftInjectKeys(const uint8_t* keys, int n);
+int riftPerfReport(char* out, int max);
+#endif

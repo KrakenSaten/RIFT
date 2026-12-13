@@ -91,6 +91,10 @@ jobs:
           # with on hardware. The two share every service header and the display
           # driver, so a change made for one has to keep compiling in the other.
           - LilyGo_TDeck_rift_classic
+          # EXPERIMENTAL: the MeshCore engine of the dual-mesh layout (a second app
+          # slot for UMSHNO, Settings > Network > Mesh protocol). Same sources as
+          # LilyGo_TDeck_rift plus the selector, on its own partition table.
+          - LilyGo_TDeck_rift_dual
           # RIFT edits shared code (AbstractUITask, MyMesh, target.h/.cpp), so the
           # stock T-Deck builds are the regression check that we have not broken
           # anything for the ui-new/ui-orig users of the same variant
@@ -131,6 +135,14 @@ jobs:
       - name: RIFT 2 UI self-test
         run: bash tools/rift2/sim/build.sh --selftest
 
+      # The dual-mesh layout and the UMSHNO kit: the partition table keeps every
+      # byte an existing device holds where it is, the kit's freestanding printf
+      # and SHA-256 match the host's, and RIFT 2 runs over the UMSHNO interface
+      # with a fake engine under it. The bare-metal link step needs the Xtensa
+      # toolchain, which this job does not install, and says it skipped.
+      - name: Dual mesh checks
+        run: bash tools/rift-dual/test.sh
+
       # Every theme pairing, computed after RGB565 quantisation, against its floor.
       - name: RIFT 2 palette contrast
         run: python3 tools/rift2/palette.py --check
@@ -145,5 +157,5 @@ jobs:
       # the only path onto a device. A syntax error in it used to reach a tag.
       - name: Check the Python tools parse and run
         run: |
-          python3 -m py_compile tools/rift-flash.py tools/audit-cmd-guards.py tools/rift2/fontgen.py tools/rift2/palette.py tools/rift2/sim/topng.py tools/rift2/sim/sheet.py
+          python3 -m py_compile tools/rift-flash.py tools/rift-dual/check_partitions.py tools/audit-cmd-guards.py tools/rift2/fontgen.py tools/rift2/palette.py tools/rift2/sim/topng.py tools/rift2/sim/sheet.py
           python3 tools/rift-flash.py --dry-run --firmware /dev/null 2>&1 | grep -q "not an ESP32 image"

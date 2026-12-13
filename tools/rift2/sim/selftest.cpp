@@ -11,6 +11,7 @@
 
 #include <Arduino.h>
 #include "R2App.h"
+#include "R2Dual.h"
 #include "R2Flush.h"
 
 extern uint32_t sim_utc;
@@ -395,6 +396,92 @@ static void testScanAndSystem() {
   settle();
 }
 
+// The network: the second engine is reached only through a confirmation whose
+// default is to stay, a missing engine is said plainly, and a switch that is
+// refused leaves everything where it was.
+extern int sim_umsh_kind;
+extern int sim_switched_to;
+extern bool sim_fell_back;
+static void openProtocolMenu() {
+  shell().go(SPACE_SYSTEM); shell().render();
+  Field* f = shell().activeField();             // whatever an earlier search left behind
+  if (f != NULL) f->clear();
+  type("protocol");
+  press(K_ENTER);
+}
+static void clearFilter() { while (shell().sheetUp()) shell().close(); press(K_BACK, 8); settle(); }
+// SYSTEM asks whether this boot fell back from UMSHNO on every frame and every key,
+// and on the device the loader's answer validates the whole UMSHNO image: it is
+// asked once, and again only after a switch writes otadata.
+extern int sim_fellback_probes;
+void simFellBackChanged();
+static void testFallbackAskedOnce() {
+  sim_fell_back = true; simFellBackChanged(); sim_fellback_probes = 0;
+  shell().go(SPACE_SYSTEM);
+  for (int i = 0; i < 20; i++) shell().render();
+  press(K_DOWN); press(K_UP);
+  CHECK(sim_fellback_probes == 1);
+  int from = -1;
+  CHECK(protoFellBack(&from) && from == PROTO_UMSHNO);           // still known, and right
+  CHECK(sim_fellback_probes == 1);
+  openProtocolMenu();
+  press(K_DOWN); press(K_ENTER); press(K_RIGHT);
+  sim_fell_back = false;                                         // what the switch leaves behind
+  press(K_ENTER);                                                // RESTART: otadata written
+  CHECK(sim_switched_to == PROTO_UMSHNO);
+  shell().go(SPACE_SYSTEM); shell().render();
+  CHECK(sim_fellback_probes == 2);                               // asked afresh after the write
+  CHECK(!protoFellBack(NULL) && sim_fellback_probes == 2);
+  sim_switched_to = -1;
+  clearFilter();
+}
+
+static void testNetwork() {
+  printf("network\n");
+  settle();
+  sim_switched_to = -1;
+  openProtocolMenu();
+  CHECK(shell().sheetUp());                                      // the protocol menu
+  press(K_ENTER);                                                // MeshCore, the one in use
+  CHECK(sim_switched_to == -1);
+  clearFilter();
+  openProtocolMenu();
+  press(K_DOWN); press(K_ENTER);                                 // UMSHNO -> the confirmation
+  CHECK(shell().sheetUp());
+  press(K_ENTER);                                                // STAY is under the cursor
+  CHECK(!shell().sheetUp() && sim_switched_to == -1);
+  clearFilter();
+  openProtocolMenu();
+  press(K_DOWN); press(K_ENTER);
+  press(K_RIGHT); press(K_ENTER);                                // RESTART, chosen on purpose
+  CHECK(sim_switched_to == PROTO_UMSHNO);
+  sim_switched_to = -1;
+  clearFilter();
+  // No engine in the second slot: an explanation, and nothing switches.
+  sim_umsh_kind = RIFT_DUAL_ENGINE_NONE;
+  openProtocolMenu();
+  press(K_DOWN); press(K_ENTER);
+  CHECK(shell().sheetUp());                                      // the "not installed" card
+  press(K_RIGHT); press(K_ENTER);
+  CHECK(sim_switched_to == -1);
+  sim_umsh_kind = RIFT_DUAL_ENGINE_DUAL;
+  clearFilter();
+  // The pure contract both engines share.
+  CHECK(riftDualEngineKind("umshno-rift") == RIFT_DUAL_ENGINE_DUAL);
+  CHECK(riftDualEngineKind("firmware-tdeck") == RIFT_DUAL_ENGINE_STOCK);
+  CHECK(riftDualEngineKind("umshno-riftX") == RIFT_DUAL_ENGINE_NONE);
+  CHECK(riftDualEngineKind("") == RIFT_DUAL_ENGINE_NONE);
+  char unterminated[RIFT_DUAL_NAME_LEN];
+  memset(unterminated, 'a', sizeof(unterminated));
+  CHECK(riftDualEngineKind(unterminated) == RIFT_DUAL_ENGINE_NONE);
+  CHECK(riftDualSelectedSlot(0xFFFFFFFFul, false, 0xFFFFFFFFul, false, 2) == -1);   // erased: first slot
+  CHECK(riftDualSelectedSlot(1, true, 0xFFFFFFFFul, false, 2) == 0);
+  CHECK(riftDualSelectedSlot(1, true, 2, true, 2) == 1);                            // a switch: seq 2
+  CHECK(riftDualSelectedSlot(3, true, 2, false, 2) == 0);                           // and back: seq 3
+  CHECK(riftDualSelectedSlot(3, false, 2, true, 2) == 1);                           // a torn write keeps the old choice
+  testFallbackAskedOnce();
+}
+
 static void testFlush() {
   printf("flush\n");
   static uint16_t a[320 * 240];
@@ -436,6 +523,7 @@ int selftest() {
   testChannels();
   testMesh();
   testScanAndSystem();
+  testNetwork();
   testFlush();
   printf("%d checks, %d failed\n", g_checks, g_fail);
   return g_fail == 0 ? 0 : 1;

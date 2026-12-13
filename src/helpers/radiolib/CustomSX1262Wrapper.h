@@ -40,6 +40,11 @@ public:
   virtual void powerOff() override {
     ((CustomSX1262 *)_radio)->sleep(false);
   }
+  // powerOff(), saying whether the chip took the command: a caller that hands the
+  // radio to other firmware must not do so while it may still be on the air.
+  bool sleepConfirmed() {
+    return ((CustomSX1262 *)_radio)->sleep(false) == RADIOLIB_ERR_NONE;
+  }
 
   void doResetAGC() override { sx126xResetAGC((SX126x *)_radio); }
 

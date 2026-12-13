@@ -11,6 +11,8 @@
 
 #include <Arduino.h>
 #include "R2App.h"
+#include "R2Dual.h"
+#include "R2FallbackMemo.h"
 
 uint32_t sim_now_ms = 0;
 uint32_t sim_utc = 1797000000u;          // a plausible clock; 0 makes it "unset"
@@ -37,7 +39,12 @@ static uint8_t s_hash_mode = 1;
 const char* nodeName() { return s_name; }
 void setNodeName(const char* n) { snprintf(s_name, sizeof(s_name), "%s", n); }
 const uint8_t* selfKey() { return s_self; }
-void radioInfo(RadioInfo* o) { o->freq_mhz = 869.618f; o->bw_khz = 62.5f; o->sf = 8; o->cr = 8; o->tx_dbm = 22; o->path_hash_mode = s_hash_mode; }
+void radioInfo(RadioInfo* o) { o->freq_mhz = 869.618f; o->bw_khz = 62.5f; o->sf = 8; o->cr = 8; o->tx_dbm = 22; o->path_hash_mode = s_hash_mode; o->off = false; }
+int         radioProfileCount() { return 0; }
+const char* radioProfileName(int) { return NULL; }
+int         radioProfileCurrent() { return -1; }
+bool        radioSetProfile(int) { return false; }
+bool        radioSetEnabled(bool) { return false; }
 void setPathHashMode(uint8_t m) { s_hash_mode = m; }
 
 bool heardMesh() { return sim_heard; }
@@ -207,6 +214,48 @@ bool gpsFix(int32_t* la, int32_t* lo, int* sats) {
 bool cliRescue() { return false; }
 bool factoryReset() { return true; }
 void reboot() { }
+
+// ---- the network: the MeshCore engine, with a UMSHNO engine in the other slot
+// unless a scene says otherwise. A switch is recorded rather than performed.
+}  // namespace r2
+int  sim_umsh_kind = RIFT_DUAL_ENGINE_DUAL;   // what the second slot holds
+int  sim_switched_to = -1;                    // where the last accepted switch went
+bool sim_fell_back = false;
+int  sim_fellback_probes = 0;                 // how often the loader was asked
+namespace r2 {
+// As on the device: asked once, and again only after otadata is written.
+static FallbackMemo s_fell_back;
+}  // namespace r2
+void simFellBackChanged() { r2::s_fell_back.forget(); }
+namespace r2 {
+bool dualMesh() { return true; }
+uint8_t meshProto() { return PROTO_MESHCORE; }
+uint32_t meshCaps() {
+  return CAP_PATHS | CAP_REPEATERS | CAP_DISCOVER | CAP_ADVERT | CAP_DIRECT | CAP_NEW_CHANNEL | CAP_RADAR | CAP_RESET;
+}
+bool protoInfo(int p, ProtoInfo* out) {
+  memset(out, 0, sizeof(*out));
+  if (p == PROTO_MESHCORE) { out->installed = out->returns = true; snprintf(out->version, sizeof(out->version), "RIFT 2.0.0"); return true; }
+  if (p != PROTO_UMSHNO) return false;
+  out->installed = sim_umsh_kind != RIFT_DUAL_ENGINE_NONE;
+  out->returns = sim_umsh_kind == RIFT_DUAL_ENGINE_DUAL;
+  if (out->installed) snprintf(out->version, sizeof(out->version), "0.1.0");
+  return true;
+}
+bool protoSwitch(int p, const char** why) {
+  static const char* unused;
+  if (why == NULL) why = &unused;
+  if (p == PROTO_MESHCORE) { *why = "Already on MeshCore"; return false; }
+  if (sim_umsh_kind == RIFT_DUAL_ENGINE_NONE) { *why = "UMSHNO is not installed on this device"; return false; }
+  sim_switched_to = p;
+  s_fell_back.forget();                       // the device wrote otadata here
+  return true;
+}
+bool protoFellBack(int* from) {
+  bool fell = s_fell_back.get([] { sim_fellback_probes++; return sim_fell_back; });
+  if (fell && from) *from = PROTO_UMSHNO;
+  return fell;
+}
 uint32_t freeHeapKb() { return 142; }
 void sound(int) { }
 bool soundAvailable() { return true; }

@@ -11,7 +11,14 @@ Config cfg;
 // written to flash straight from its own memory, and a write whose source is in
 // PSRAM is bounced through a 32-byte buffer - several hundred flash operations
 // for one save, on a loop with no watchdog.
+#ifdef RIFT_UMSH
+// On a UMSHNO engine the history is UMSHNO's, stored by the engine as messages
+// arrive; this log is only its view, never written to flash, so the reason above
+// does not apply and its 25 KB go to PSRAM, out of the engine's internal RAM.
+RiftMsgLog& msgLog() { static RiftMsgLog* l = makeBig<RiftMsgLog>(); return *l; }
+#else
 RiftMsgLog& msgLog() { static RiftMsgLog l; return l; }
+#endif
 RiftUnread& unread() { static RiftUnread u; return u; }
 RiftDrafts& drafts() { static RiftDrafts* d = makeBig<RiftDrafts>(); return *d; }
 

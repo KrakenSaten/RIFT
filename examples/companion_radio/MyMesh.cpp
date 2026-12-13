@@ -956,6 +956,13 @@ bool MyMesh::riftCliCommand(const ContactInfo& contact, const char* text, uint32
   return true;
 }
 
+void MyMesh::riftSavePending() {
+  if (dirty_contacts_expiry) {
+    saveContacts();
+    dirty_contacts_expiry = 0;
+  }
+}
+
 bool MyMesh::riftFactoryReset() {
   // Serial goes down first, which is the companion path's reasoning and applies
   // here for a second reason. There it is that a phone app reconnects during the
@@ -2105,6 +2112,18 @@ void MyMesh::handleCmdFrame(size_t len) {
     riftRequestScreenDump(len >= 2 ? (int) cmd_frame[1] : 0xFF);
     return;
   }
+#ifdef RIFT_TEST_INPUT
+  if (cmd_frame[0] == CMD_RIFT_TEST_KEYS && len >= 2) {
+    riftInjectKeys(&cmd_frame[1], len - 1);
+    return;
+  }
+  if (cmd_frame[0] == CMD_RIFT_TEST_PERF) {
+    out_frame[0] = CMD_RIFT_TEST_PERF;
+    int n = riftPerfReport((char*) &out_frame[1], MAX_FRAME_SIZE - 1);
+    _serial->writeFrame(out_frame, 1 + n);
+    return;
+  }
+#endif
 #endif
 
   if (cmd_frame[0] == CMD_DEVICE_QUERY && len >= 2) { // sent when app establishes connection

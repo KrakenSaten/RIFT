@@ -33,3 +33,7 @@ dist/
 tools/rift2/sim/build/
 tools/rift2/sim/out/
 .r2tmp/
+
+# Host builds of the dual-mesh checks (tools/rift-dual/test.sh)
+tools/rift-dual/build/
+tools/rift2/sim/out-umsh/

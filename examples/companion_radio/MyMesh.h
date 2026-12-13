@@ -240,6 +240,10 @@ public:
   // by then either way, so the caller reboots on both paths: see the handler.
   bool riftFactoryReset();
 
+  // Write whatever is waiting to be written - the contact table is saved lazily -
+  // ahead of a restart into the other mesh engine, which does not come back here.
+  void riftSavePending();
+
   // Ask a repeater which regions it will flood for.
   //
   // An anonymous REGIONS request, which the repeater answers with the names it

@@ -219,7 +219,16 @@ class HomeView : public View {
       int un = (int) unread().total();
       if (un > 0) snprintf(t, sizeof(t), "CONVERSATIONS  " R2_S_BULLET "  %d UNREAD", un);
       else snprintf(t, sizeof(t), "CONVERSATIONS");
-      drawSection(g, PAD, y + 1, SCREEN_W - 2 * PAD, t);
+      // On a RIFT with two engines the same screen can be either mesh, so the
+      // conversations say which network they are on, where the rule has room.
+      if (dualMesh()) {
+        const char* net = protoTag(meshProto());
+        int nw = Gfx::textWidth(R2_SM, net);
+        drawSection(g, PAD, y + 1, SCREEN_W - 2 * PAD - nw - 6, t);
+        g.text(R2_SM, SCREEN_W - PAD - nw, y + 3, net, theme.hi);
+      } else {
+        drawSection(g, PAD, y + 1, SCREEN_W - 2 * PAD, t);
+      }
     }
     y += 17;
     _list_y = y;
@@ -307,8 +316,8 @@ class HomeView : public View {
       snprintf(t, sizeof(t), c.muted ? "Unmute %s" : "Mute %s", nm);
       s.add(1, t, "CHANNEL");
       snprintf(t, sizeof(t), "Region scope for %s", nm);
-      s.add(2, t, "CHANNEL");
-      if (c.channel_idx != 0) { snprintf(t, sizeof(t), "Remove %s", nm); s.add(3, t, "CHANNEL", true); }
+      if (hasCap(CAP_PATHS)) s.add(2, t, "CHANNEL");          // flood scopes are MeshCore's
+      if (c.channel_idx != 0 && hasCap(CAP_NEW_CHANNEL)) { snprintf(t, sizeof(t), "Remove %s", nm); s.add(3, t, "CHANNEL", true); }
     } else {
       snprintf(t, sizeof(t), "About %s", nm);
       s.add(4, t, "NODE");

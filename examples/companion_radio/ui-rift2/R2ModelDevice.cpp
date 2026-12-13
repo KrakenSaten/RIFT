@@ -6,6 +6,7 @@
 // branch that is not about translating one type into another, it is in the wrong
 // file.
 
+#include "R2FallbackMemo.h"
 #include <Arduino.h>
 #include "R2App.h"
 #include "../MyMesh.h"
@@ -13,6 +14,11 @@
 #include <helpers/sensors/LPPDataHelpers.h>
 #if defined(ESP32)
   #include <SPIFFS.h>
+#endif
+#include "R2Dual.h"
+#ifdef RIFT_DUAL_MESH
+  #include <esp_ota_ops.h>
+  #include <esp_partition.h>
 #endif
 // Included once, here: this header holds the radar's tables as statics, so a
 // second translation unit including it would get a second, empty copy of them.
@@ -61,7 +67,14 @@ void radioInfo(RadioInfo* o) {
   NodePrefs* p = the_mesh.getNodePrefs();
   o->freq_mhz = p->freq; o->bw_khz = p->bw; o->sf = p->sf; o->cr = p->cr;
   o->tx_dbm = p->tx_power_dbm; o->path_hash_mode = p->path_hash_mode;
+  o->off = false;
 }
+// MeshCore's radio settings are not chosen from SYSTEM (no CAP_RADIO_SET).
+int         radioProfileCount() { return 0; }
+const char* radioProfileName(int) { return NULL; }
+int         radioProfileCurrent() { return -1; }
+bool        radioSetProfile(int) { return false; }
+bool        radioSetEnabled(bool) { return false; }
 void setPathHashMode(uint8_t mode) {
   NodePrefs* p = the_mesh.getNodePrefs();
   p->path_hash_mode = (uint8_t) (mode % 3);
@@ -250,6 +263,147 @@ bool gpsFix(int32_t* lat_e6, int32_t* lon_e6, int* sats) {
 bool cliRescue() { return the_mesh.isCLIRescue(); }
 bool factoryReset() { return the_mesh.riftFactoryReset(); }
 uint32_t freeHeapKb() { return (uint32_t) (ESP.getFreeHeap() / 1024); }
+
+// ---- the network
+//
+// This engine is MeshCore. The other one, when the partition table has room for
+// it, is whatever image sits in the second app slot. Everything below is the
+// ESP-IDF OTA API used as a boot selector: the otadata record it writes is
+// sequence-numbered and CRC'd across two sectors, so a power cut mid-switch
+// leaves either the old choice or the new one, never neither.
+uint8_t meshProto() { return PROTO_MESHCORE; }
+
+uint32_t meshCaps() {
+  uint32_t c = CAP_PATHS | CAP_REPEATERS | CAP_DISCOVER | CAP_ADVERT | CAP_DIRECT | CAP_NEW_CHANNEL | CAP_RESET;
+#ifdef RIFT_RADAR
+  c |= CAP_RADAR;
+#endif
+  return c;
+}
+
+#ifdef RIFT_DUAL_MESH
+static const esp_partition_t* engineSlot(int p) {
+  return esp_partition_find_first(ESP_PARTITION_TYPE_APP,
+      p == PROTO_UMSHNO ? ESP_PARTITION_SUBTYPE_APP_OTA_1 : ESP_PARTITION_SUBTYPE_APP_OTA_0, NULL);
+}
+#endif
+
+#ifdef RIFT_DUAL_MESH
+static FallbackMemo s_fell_back;
+#endif
+
+bool dualMesh() {
+#ifdef RIFT_DUAL_MESH
+  // Read from the table on the device, not assumed from the build: this image
+  // flashed with the stock table has nowhere for UMSHNO to keep anything, and must
+  // not offer to start it.
+  static int8_t known = -1;
+  if (known < 0) {
+    known = (engineSlot(PROTO_UMSHNO) != NULL
+             && esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "umsh") != NULL
+             && esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "chat") != NULL) ? 1 : 0;
+  }
+  return known == 1;
+#else
+  return false;
+#endif
+}
+
+bool protoInfo(int p, ProtoInfo* out) {
+  memset(out, 0, sizeof(*out));
+  if (p == PROTO_MESHCORE) {
+    out->installed = true;
+    out->returns = true;
+    snprintf(out->version, sizeof(out->version), "RIFT %s", RIFT_VERSION);
+    return true;
+  }
+#ifdef RIFT_DUAL_MESH
+  if (p != PROTO_UMSHNO || !dualMesh()) return false;
+  esp_app_desc_t d;
+  // Only the descriptor is read here; the whole image is checked when it is chosen.
+  if (esp_ota_get_partition_description(engineSlot(p), &d) != ESP_OK) return true;   // an empty slot
+  int kind = riftDualEngineKind(d.project_name);
+  if (kind == RIFT_DUAL_ENGINE_NONE) return true;
+  out->installed = true;
+  out->returns = (kind == RIFT_DUAL_ENGINE_DUAL);
+  snprintf(out->version, sizeof(out->version), "%.*s", (int) sizeof(d.version), d.version);
+  return true;
+#else
+  return false;
+#endif
+}
+
+bool protoSwitch(int p, const char** why) {
+  static const char* unused;
+  if (why == NULL) why = &unused;
+  if (p == PROTO_MESHCORE) { *why = "Already on MeshCore"; return false; }
+#ifdef RIFT_DUAL_MESH
+  ProtoInfo info;
+  if (!protoInfo(p, &info)) { *why = "This device has room for one engine only"; return false; }
+  if (!info.installed) { *why = "UMSHNO is not installed on this device"; return false; }
+  // Everything this engine holds goes to flash before the choice changes, so a
+  // failure past this point loses nothing that a plain restart would keep. The
+  // contact table is written by MeshCore's DataStore, which reports no failure; the
+  // message log does, and a log that did not reach flash stops the switch.
+  the_mesh.riftSavePending();
+  if (msgLog().dirty && !msgLog().save()) {
+    riftLogf("network: message log not saved; staying on MeshCore");
+    *why = "Messages could not be saved";
+    return false;
+  }
+  // The loader verifies the whole image here - checksum and hash - and refuses
+  // one that would not boot. A refusal leaves otadata exactly as it was.
+  esp_err_t e = esp_ota_set_boot_partition(engineSlot(p));
+  s_fell_back.forget();   // otadata may have changed: the aborted record may be gone
+  if (e != ESP_OK) {
+    riftLogf("network: %s refused by the loader (%s)", protoName(p), esp_err_to_name(e));
+    *why = "The UMSHNO image failed its check";
+    return false;
+  }
+  // Quiet before the restart: nothing more of MeshCore's goes on the air, and the
+  // other engine resets the radio as it starts. A radio that will not take the
+  // sleep command is not handed over: the choice goes back to this engine, which
+  // keeps running.
+  if (!radio_driver.sleepConfirmed()) {
+    esp_err_t back = esp_ota_set_boot_partition(esp_ota_get_running_partition());
+    s_fell_back.forget();
+    riftLogf("network: radio did not sleep; %s (%s)",
+             back == ESP_OK ? "staying on MeshCore" : "restarting anyway", esp_err_to_name(back));
+    if (back == ESP_OK) {
+      // The command did not take, so the chip is where it was: receiving.
+      *why = "The radio would not stop";
+      return false;
+    }
+    // otadata already names UMSHNO and would not be put back: the restart that
+    // follows is the switch, and UMSHNO resets the radio as it starts.
+  }
+  riftLogf("network: restarting into %s %s", protoName(p), info.version);
+  reboot();
+  return true;
+#else
+  *why = "This build has one engine only";
+  return false;
+#endif
+}
+
+bool protoFellBack(int* from) {
+#ifdef RIFT_DUAL_MESH
+  // The loader marks the second slot aborted when its engine was started and did
+  // not confirm it was healthy before the next restart - and comes back here. The
+  // mark stays until UMSHNO is chosen again, which is what this reports. Asked once
+  // per boot (see R2FallbackMemo.h): the question validates the whole UMSHNO image.
+  if (!dualMesh()) return false;
+  bool fell = s_fell_back.get([] {
+    const esp_partition_t* bad = esp_ota_get_last_invalid_partition();
+    return bad != NULL && bad->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_1;
+  });
+  if (fell && from) *from = PROTO_UMSHNO;
+  return fell;
+#else
+  (void) from;
+#endif
+  return false;
+}
 
 // ---- settings file
 #define R2_SETTINGS_PATH "/rift.cfg"
