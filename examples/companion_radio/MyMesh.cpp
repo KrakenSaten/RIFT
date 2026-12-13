@@ -2117,6 +2117,12 @@ void MyMesh::handleCmdFrame(size_t len) {
     riftInjectKeys(&cmd_frame[1], len - 1);
     return;
   }
+  if (cmd_frame[0] == CMD_RIFT_TEST_PERF) {
+    out_frame[0] = CMD_RIFT_TEST_PERF;
+    int n = riftPerfReport((char*) &out_frame[1], MAX_FRAME_SIZE - 1);
+    _serial->writeFrame(out_frame, 1 + n);
+    return;
+  }
 #endif
 #endif
 

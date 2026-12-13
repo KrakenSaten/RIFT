@@ -103,13 +103,28 @@ void riftRequestScreenDump(int nav) {
 #ifdef RIFT_TEST_INPUT
 // Keys from the bench (CMD_RIFT_TEST_KEYS), pressed one per loop from loop().
 static volatile uint8_t s_test_keys[64];
+static volatile uint32_t s_test_at[64];  // micros() when each key arrived
 static volatile uint8_t s_test_head = 0, s_test_tail = 0;
 
+// Responsiveness, as the UMSHNO engine's rift-qual measures it: from a key
+// reaching the firmware to the end of the transfer of the first frame drawn
+// after it, and what each frame cost. Read and reset by CMD_RIFT_TEST_PERF.
+struct PerfStat {
+  uint32_t n, max; uint64_t sum;
+  void add(uint32_t us) { n++; sum += us; if (us > max) max = us; }
+  uint32_t mean() const { return n ? (uint32_t) (sum / n) : 0; }
+};
+static PerfStat s_perf_lat, s_perf_render, s_perf_xfer;
+static uint32_t s_perf_rows = 0, s_perf_calls = 0;
+static uint32_t s_perf_pending = 0;  // micros() of the oldest key not yet drawn; 0 none
+
 void riftInjectKeys(const uint8_t* keys, int n) {
+  uint32_t now = micros() | 1;
   for (int i = 0; i < n; i++) {
     uint8_t next = (uint8_t) ((s_test_tail + 1) % sizeof(s_test_keys));
     if (next == s_test_head) break;
     s_test_keys[s_test_tail] = keys[i];
+    s_test_at[s_test_tail] = now;
     s_test_tail = next;
   }
 }
@@ -117,8 +132,28 @@ void riftInjectKeys(const uint8_t* keys, int n) {
 static uint8_t nextTestKey() {
   if (s_test_head == s_test_tail) return 0;
   uint8_t k = s_test_keys[s_test_head];
+  if (s_perf_pending == 0) s_perf_pending = s_test_at[s_test_head];
   s_test_head = (uint8_t) ((s_test_head + 1) % sizeof(s_test_keys));
   return k;
+}
+
+static void perfFrame(uint32_t render_us, uint32_t xfer_us, int spans, int rows) {
+  s_perf_calls++;
+  s_perf_render.add(render_us);
+  if (spans > 0) { s_perf_xfer.add(xfer_us); s_perf_rows += (uint32_t) rows; }
+  if (s_perf_pending != 0) { s_perf_lat.add(micros() - s_perf_pending); s_perf_pending = 0; }
+}
+
+int riftPerfReport(char* out, int max) {
+  int n = snprintf(out, (size_t) max,
+                   "RIFTPERF k=%u lm=%u lx=%u d=%u rm=%u rx=%u s=%u r=%u cm=0 cx=0 xm=%u xx=%u c=%u f=%u",
+                   (unsigned) s_perf_lat.n, (unsigned) s_perf_lat.mean(), (unsigned) s_perf_lat.max,
+                   (unsigned) s_perf_render.n, (unsigned) s_perf_render.mean(), (unsigned) s_perf_render.max,
+                   (unsigned) s_perf_xfer.n, (unsigned) s_perf_rows, (unsigned) s_perf_xfer.mean(),
+                   (unsigned) s_perf_xfer.max, (unsigned) s_perf_calls, (unsigned) getCpuFrequencyMhz());
+  s_perf_lat = PerfStat(); s_perf_render = PerfStat(); s_perf_xfer = PerfStat();
+  s_perf_rows = 0; s_perf_calls = 0;
+  return n < max ? n : max - 1;
 }
 #endif
 
@@ -588,6 +623,9 @@ void UITask::drawFrame(bool dump) {
     if (held > s_flush_max_us) s_flush_max_us = held;
   }
   _next_refresh = (uint32_t) millis() + (uint32_t) next_ms;
+#ifdef RIFT_TEST_INPUT
+  perfFrame(draw_us, held, n, rows);
+#endif
 
   if (dump) {
     streamFrame();

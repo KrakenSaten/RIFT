@@ -267,6 +267,53 @@ is chosen from SYSTEM.
    USB-Serial-JTAG peripheral (seen under UMSHNO). Tools that only open the port
    should leave DTR and RTS low; `install.py` resets on purpose.
 
+## Owner acceptance and responsiveness (2026-12-13)
+
+The owner ran eight manual checks on the device and all passed: MeshCore's start
+and HOME; the physical keyboard, trackball and touch screen; network settings;
+switching to UMSHNO; UMSHNO's interface and navigation; UMSHNO's radio settings;
+switching back to MeshCore; and each engine staying chosen across a power cycle.
+The architecture was accepted. One finding was not: "UMSHNO feels slow and laggy.
+MeshCore feels fine."
+
+Measured with both engines' bench builds, the same key sequences on each, each key
+entering the engine's own input path (MeshCore's UI loop; UMSHNO's input gate and
+interface channel). Latency is from a key reaching the firmware to the end of the
+transfer of the first frame drawn after it; mean / worst, in ms:
+
+| Scenario | MeshCore | UMSHNO before | UMSHNO after |
+|---|---|---|---|
+| Tabs (6 keys, 0.6 s apart) | 48.1 / 55.9 | not reported | 33.5 / 43.3 |
+| SYSTEM list, 24 steps 0.35 s apart | 35.5 / 55.8 | 829 / 1040 | 29.8 / 43.2 |
+| Same, 40 steps 60 ms apart | 36.0 / 55.8 | not reported | 27.8 / 42.7 |
+| Typing 25 characters, then erasing them | 21.7 / 57.7 | 877 / 1008 | 15.6 / 30.4 |
+| Command menu | 40.1 / 59.7 | 501 / 831 | 31.9 / 48.0 |
+
+"Not reported": the bench lost that report line, not a measurement of zero.
+
+- **The cause** was UMSHNO's interface task, not drawing: it drew a frame when the
+  previous one's wait ran out, or when forced, and input only marked RIFT 2 dirty.
+  RIFT 2 asks for its next frame up to a second away on a still screen (MeshCore's
+  loop draws a key in the turn that reads it), so a key showed 0-1 s later. UMSHNO
+  now draws in the turn that hands RIFT 2 its input, sending only changed rows, and
+  defers a settings save to after that frame (UMSHNO `586b718`).
+- **Equal on both**: rendering a frame (12-18 ms, the same RIFT 2 code); the CPU at
+  240 MHz while the panel is lit (UMSHNO drops to 80 MHz only when it is dark).
+- **Already better on UMSHNO**: the panel at 80 MHz against MeshCore's 40 MHz, so a
+  whole screen goes in about 20 ms against MeshCore's 40 ms. The trackball is read
+  by interrupt on both.
+- **Matched**: UMSHNO read the keyboard every 30 ms, MeshCore's T-Deck build every
+  20 ms; under RIFT 2 UMSHNO now reads it every 20 ms too (its own image keeps 30).
+- **Left as it is**: UMSHNO copies changed rows twice before the bus (byte-swapped
+  canvas to frame, about 3-5 ms for a large change after the copy went word-wide;
+  frame to a stripe buffer), and its SPI DMA buffer is 256 bytes, so a whole screen
+  takes about 20 ms where 80 MHz alone would take 15.4 ms. Both are inside
+  UMSHNO's display driver, shared with its own image, and neither is now what a
+  key waits for.
+- **Not measured**: the bench keys start at each engine's input path, so the
+  keyboard's poll interval (up to 20 ms on both) comes on top for a real key. Whether UMSHNO now feels as smooth as MeshCore is the
+  owner's call, on the device.
+
 ## What has not been verified
 
 - UMSHNO traffic with an independent UMSH peer, and any transmission from either
