@@ -313,6 +313,8 @@ transfer of the first frame drawn after it; mean / worst, in ms:
 - **Not measured**: the bench keys start at each engine's input path, so the
   keyboard's poll interval (up to 20 ms on both) comes on top for a real key. Whether UMSHNO now feels as smooth as MeshCore is the
   owner's call, on the device.
+- **Owner's evaluation** of the fixed release images on the device (UMSHNO
+  `0eb0561`): UMSHNO now feels the same as MeshCore.
 
 ## What has not been verified
 
