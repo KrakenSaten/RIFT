@@ -300,10 +300,14 @@ class ThreadView : public View {
       translate(shown, _act_name, sizeof(shown));
       snprintf(_act_label[0], sizeof(_act_label[0]), "Reply to %s", shown);
       it[n++] = { _act_label[0], ACT_REPLY, "@", false };
+#ifndef RIFT_UMSH
+      // Not on UMSH: a channel line names its sender and proves nothing of who
+      // that is, and a direct message there goes to a whole key - chosen in MESH.
       if (contactNamed(_act_name)) {
         snprintf(_act_label[1], sizeof(_act_label[1]), "Message %s directly", shown);
         it[n++] = { _act_label[1], ACT_DM, "DM", false };
       }
+#endif
     }
     it[n++] = { e->outgoing ? "Edit and send again" : "Copy into my line", ACT_COPY, "", false };
     it[n++] = { "Details", ACT_DETAILS, "", false };

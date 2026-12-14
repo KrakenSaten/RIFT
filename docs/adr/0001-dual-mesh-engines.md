@@ -429,6 +429,28 @@ Contacts and conversations are UMSHNO's, in its `chat` partition, so they outlas
 restarts and switches to MeshCore and back; nothing of them reaches MeshCore's
 storage, and RIFT 2's view on UMSHNO is RAM only.
 
+### On the device (2026-12-14)
+
+Installed on the bench T-Deck (COM9) with `install.py`, no erase but `otadata`, from
+`C:\dev\rift-dual-release-2026-12-14`: MeshCore `d4d4129`, UMSHNO `99d2698` (pin
+`d4d4129`); every region verified against its file. The owner switched to UMSHNO
+and tested against DOORS K230 (umshnod) on the air:
+
+| | Result |
+|---|---|
+| ADVERT T-Deck to K230 | PASS: the K230 heard and listed the T-Deck |
+| ADVERT K230 to T-Deck, discovery | PASS: the K230 appeared in the T-Deck's MESH |
+| Contact from a discovered node | PASS: saved; the address under Details matches the K230's own, character for character (whole key) |
+| Direct message T-Deck to K230 | PASS: shown delivered (check mark, 2.3 s) only after the K230's acknowledgment; the K230 showed the message |
+
+Not tried on the device, and not to be read as passed: a direct message from the
+K230 shown on the T-Deck (banner, unread, reply); "no ack" when the peer does not
+acknowledge; contacts and conversations after a restart and after a switch to
+MeshCore and back; Public after this change; an advert refused with the radio off;
+add-by-address; a message longer than one line; restored history on the device;
+stack and heap measured on the device (`ESC R M`). The desk simulator covers each of
+these against a fake engine only.
+
 ## What has not been verified
 
 - UMSHNO traffic with an independent UMSH peer, and any transmission from either

@@ -444,8 +444,16 @@ bool appIncoming(uint8_t path_len, const char* from_name, const char* text,
 void appDelivered(uint32_t ack_hash, uint32_t trip_ms) {
   msgLog().markDelivered(ack_hash, trip_ms);
 #ifdef RIFT_UMSH
-  // A long UMSH message is several lines sharing one ticket; each is marked.
-  for (int i = 0; i < 12; i++) msgLog().markDelivered(ack_hash, trip_ms);
+  // A long UMSH message is several lines sharing one ticket: each is marked,
+  // until none is left waiting.
+  for (int left = 1; left > 0 && ack_hash != 0;) {
+    left = 0;
+    for (int b = 0; b < msgLog().count; b++) {
+      const RiftMsgLog::Entry* e = msgLog().peek(b);
+      if (e != NULL && e->outgoing && !e->delivered && e->expected_ack == ack_hash) { left = 1; break; }
+    }
+    if (left) msgLog().markDelivered(ack_hash, trip_ms);
+  }
 #endif
   shell().invalidate();
 }

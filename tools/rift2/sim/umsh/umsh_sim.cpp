@@ -427,6 +427,40 @@ static int selftest() {
     CHECK(shows(e, "delivered") && e->trip_ms == RIFT_TRIP_UNKNOWN);  // acknowledged; no invented round trip
     const RiftMsgLog::Entry* prev = msgLog().peek(1);
     CHECK(prev && prev->delivered);
+    // Sent before a restart and never acknowledged: no ack, never sending.
+    m.text = "stored lost"; m.len = strlen(m.text); m.state = R2H_UNCONFIRMED; m.ticket = 0x57;
+    r2h_restore(&m);
+    CHECK(shows(newest(d), "no ack"));
+    CHECK(unread().count(d) == 1);                                 // an unread conversation, marked once
+    // A long message sent from elsewhere, many lines under one ticket: every
+    // line turns delivered with its acknowledgment.
+    std::string big(2400, 'w');
+    for (size_t i = 3; i < big.size(); i += 4) big[i] = ' ';
+    m.text = big.c_str(); m.len = big.size(); m.state = R2H_PENDING; m.ticket = 0x58; m.unread = false;
+    int nb0 = 0; newest(d, &nb0);
+    r2h_restore(&m);
+    int nb1 = 0; newest(d, &nb1);
+    CHECK(nb1 - nb0 >= 14);
+    r2h_delivery(0x58, R2H_DELIVERED, R2H_TRIP_UNKNOWN);
+    int still = 0;
+    for (int b = 0; b < msgLog().count; b++) {
+      const RiftMsgLog::Entry* e = msgLog().peek(b);
+      if (e && e->expected_ack == 0x58 && !e->delivered) still++;
+    }
+    CHECK(still == 0);
+  }
+
+  printf("channel sender\n");
+  settle();
+  {
+    // A channel line names a sender and proves nothing: no direct message from it here.
+    Conv ch; CHECK(convForChannel(0, &ch)); openThread(ch); draw();
+    inCh(0, "Kari Ãs", "anyone?", 1);
+    key(K_UP); key(K_ENTER);                                       // the message's actions
+    CHECK(shell().sheetUp());
+    key(K_DOWN); key(K_ENTER);                                     // the second row
+    CHECK(threadShowing(ch.key));                                  // was "Copy into my line", never a DM by name
+    settle();
   }
 
   printf("advert\n");

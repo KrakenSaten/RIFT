@@ -213,7 +213,8 @@ extern "C" void r2h_restore(const struct r2h_stored* m) {
       e->expected_ack = 0;                                      // nothing was asked of the peer
     }
   });
-  if (m->unread) r2::unread().mark(conv);
+  // Said on every message of an unread conversation; marked once.
+  if (m->unread && r2::unread().count(conv) == 0) r2::unread().mark(conv);
   r2::shell().invalidate();
 }
 
