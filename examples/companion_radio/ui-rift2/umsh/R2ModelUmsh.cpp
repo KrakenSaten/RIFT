@@ -8,21 +8,21 @@
 // approximating it. UMSH has no MeshCore-style hop-hash routes to draw, no
 // repeater login, no "discover" round, and its channels are not made on the
 // device in this milestone; the screens hide what depends on those. Nothing here
-// pretends a UMSH peer is a MeshCore contact beyond what the shape forces: a peer
-// is shown as a chat contact, keyed by its public key's first six bytes, exactly
-// as MeshCore keys its own conversations.
+// pretends a UMSH node is a MeshCore contact beyond what the shape forces: a node
+// is shown as a chat contact, and named by its whole public key everywhere -
+// RIFT_CONV_PEER_LEN is 32 in this build, and a lookup by anything shorter finds
+// nothing rather than the first node sharing a prefix.
 //
 // Built only into the UMSHNO engine's image, with RIFT_UMSH defined. See README.md.
 
 #include "R2App.h"
 #include "R2Dual.h"
 #include "r2_umsh_abi.h"
+#include "R2Umsh.h"
 
 static_assert(R2_MAX_TEXT == 160, "R2_MAX_TEXT drifted");
 
 namespace r2 {
-
-static const int MAX_PEERS = 64;
 
 // ---- time
 uint32_t nowMs() { return r2u_now_ms(); }
@@ -70,7 +70,7 @@ void setPathHashMode(uint8_t) {}
 // ---- the network
 bool dualMesh() { return true; }
 uint8_t meshProto() { return PROTO_UMSHNO; }
-uint32_t meshCaps() { return CAP_DIRECT | CAP_RADIO_SET; }
+uint32_t meshCaps() { return CAP_DIRECT | CAP_RADIO_SET | CAP_ANNOUNCE | CAP_CONTACT_ADD; }
 
 bool protoInfo(int p, ProtoInfo* out) {
   memset(out, 0, sizeof(*out));
@@ -109,8 +109,9 @@ float    lastRssi() { return r2u_last_rssi(); }
 float    lastSnr() { return r2u_last_snr(); }
 uint32_t txBudgetMs() { return 0; }
 
-bool advertNear() { return false; }
+bool advertNear() { return false; }   // MeshCore's; UMSH's own is announce()
 bool advertMesh() { return false; }
+int  announce(bool mesh) { return r2u_announce(mesh ? R2U_ANNOUNCE_MESH : R2U_ANNOUNCE_NEAR); }
 
 bool     discoverStart() { return false; }
 bool     discovering() { return false; }
@@ -118,45 +119,77 @@ uint32_t discoverElapsedMs() { return 0; }
 int      discoverCount() { return 0; }
 bool     discoverGet(int, Discovered*) { return false; }
 
-// ---- contacts: UMSHNO's peers
-static bool peerAt(int i, Contact* c) {
+// ---- nodes and contacts, by whole key
+int  unodeCount() { return r2u_node_count(); }
+bool unodeAt(int i, UNode* out) { memset(out, 0, sizeof(*out)); return r2u_node_at(i, out); }
+bool unodeFind(const uint8_t* key32, UNode* out) {
+  UNode tmp;
+  if (out == NULL) out = &tmp;
+  memset(out, 0, sizeof(*out));
+  return key32 != NULL && r2u_node_find(key32, out);
+}
+void shortKey(const uint8_t* k, char* out, size_t cap) {
+  snprintf(out, cap, "%02X%02X%02X%02X", k[0], k[1], k[2], k[3]);
+}
+void unodeLabel(const UNode& n, char* out, size_t cap) {
+  if (n.name[0] != 0) { snprintf(out, cap, "%.*s", (int) sizeof(n.name), n.name); return; }
+  char k[12];
+  shortKey(n.key, k, sizeof(k));
+  snprintf(out, cap, "Node %s", k);
+}
+void addressText(const uint8_t* key32, char* out, size_t cap) {
+  if (cap == 0) return;
+  out[0] = 0;
+  r2u_address(key32, out, cap);
+}
+int  contactAdd(const char* text, uint8_t* key32_out) { return r2u_contact_add(text, key32_out); }
+int  contactSave(const uint8_t* key32) { return r2u_contact_save(key32); }
+bool contactForget(const uint8_t* key32) { return r2u_contact_forget(key32); }
+
+static void toContact(const UNode& n, Contact* c) {
   memset(c, 0, sizeof(*c));
-  uint32_t heard = 0;
-  if (!r2u_peer_at(i, c->key, c->name, sizeof(c->name), &heard)) return false;
+  memcpy(c->key, n.key, 32);
+  unodeLabel(n, c->name, sizeof(c->name));
   c->type = RIFT_ADV_CHAT;
   c->out_path_len = RIFT_PATH_UNKNOWN;
-  c->last_advert = heard;
-  return true;
+  c->last_advert = 0;
 }
 
+// Only the whole key names a node. A caller holding fewer bytes holds a prefix,
+// and a prefix is not looked up: two nodes can share one.
 bool contactByKey(const uint8_t* key, int key_len, Contact* out) {
-  if (key_len > 32) key_len = 32;
-  int n = r2u_peer_count();
-  for (int i = 0; i < n && i < MAX_PEERS; i++) {
-    Contact c;
-    if (peerAt(i, &c) && memcmp(c.key, key, (size_t) key_len) == 0) { if (out) *out = c; return true; }
-  }
-  return false;
+  if (key == NULL || key_len != 32) return false;
+  UNode n;
+  if (!unodeFind(key, &n)) return false;
+  if (out) toContact(n, out);
+  return true;
 }
 bool contactNamed(const char* exact_name) {
-  int n = r2u_peer_count();
-  for (int i = 0; i < n && i < MAX_PEERS; i++) {
-    Contact c;
-    if (peerAt(i, &c) && strcmp(c.name, exact_name) == 0) return true;
+  int n = unodeCount();
+  for (int i = 0; i < n; i++) {
+    UNode u;
+    if (unodeAt(i, &u) && u.name[0] != 0 && strcmp(u.name, exact_name) == 0) return true;
   }
   return false;
 }
-int  contactCount() { return r2u_peer_count(); }
-int  contactCapacity() { return r2u_peer_capacity(); }
-bool contactsFull() { return false; }
+int  contactCount() { return r2u_contact_count(); }
+int  contactCapacity() { return r2u_contact_capacity(); }
+bool contactsFull() { return r2u_contact_count() >= r2u_contact_capacity(); }
 bool chatReserveActive() { return false; }
 bool contactsEverRefused() { return false; }
 bool chatEverRefused() { return false; }
+// Contacts first, then nodes only heard; each most recently heard first. Anyone
+// known can be written to: UMSH needs no saved contact for a direct message.
 void contactsRecent(ContactFn fn, void* ctx) {
-  int n = r2u_peer_count();
-  for (int i = 0; i < n && i < MAX_PEERS; i++) {
-    Contact c;
-    if (peerAt(i, &c)) fn(ctx, c);
+  int n = unodeCount();
+  for (int pass = 0; pass < 2; pass++) {
+    for (int i = 0; i < n; i++) {
+      UNode u;
+      if (!unodeAt(i, &u) || u.contact != (pass == 0)) continue;
+      Contact c;
+      toContact(u, &c);
+      fn(ctx, c);
+    }
   }
 }
 
@@ -188,15 +221,22 @@ bool sendChannel(int idx, const char* text, int len) {
   return len > 0 && r2u_send_channel(idx, text, (size_t) len);
 }
 
-// ---- direct messages
-int sendDirect(const uint8_t* key6, const char* text, uint32_t* expected_ack, uint32_t* est_timeout) {
-  Contact c;
-  if (!contactByKey(key6, 6, &c)) return SEND_FAILED;
+// ---- direct messages: to the whole key, routed and retried by the engine
+int sendDirect(const uint8_t* key, const char* text, uint32_t* expected_ack, uint32_t* est_timeout) {
+  if (key == NULL || text == NULL || text[0] == 0) return SEND_FAILED;
   uint32_t ticket = 0;
-  int r = r2u_send_direct(c.key, text, strlen(text), &ticket);
+  int r = r2u_send_direct(key, text, strlen(text), &ticket);
+  if (r != R2U_SEND_QUEUED || ticket == 0) return SEND_FAILED;
   if (expected_ack) *expected_ack = ticket;
-  if (est_timeout) *est_timeout = 30000;
-  return r == R2U_SEND_ROUTED ? SEND_DIRECT : (r == R2U_SEND_QUEUED ? SEND_FLOOD : SEND_FAILED);
+  // No deadline of RIFT's: UMSH retries on its own schedule, and says through
+  // r2h_delivery() when it has given up. Until then the message is "sending".
+  if (est_timeout) *est_timeout = 0;
+  return SEND_QUEUED;
+}
+
+void convRead(const RiftConvKey& k) {
+  if (k.kind == RIFT_CONV_CHANNEL) r2u_conversation_read(R2U_CONV_CHANNEL, k.channel_idx, NULL);
+  else if (k.kind == RIFT_CONV_DM) r2u_conversation_read(R2U_CONV_DM, 0, k.peer);
 }
 
 // ---- repeaters and rooms: MeshCore's
@@ -230,6 +270,8 @@ void diagRows(DiagFn fn, void* ctx) {
   struct r2u_radio r;
   memset(&r, 0, sizeof(r));
   if (r2u_radio(&r)) fn(ctx, NULL, "Region", r.region[0] ? r.region : "not set", r.region[0] ? 1 : 2);
+  snprintf(t, sizeof(t), "%d", r2u_node_count());
+  fn(ctx, NULL, "Nodes known", t, 0);
   snprintf(t, sizeof(t), "%u KB", (unsigned) r2u_free_heap_kb());
   fn(ctx, NULL, "Free heap", t, 0);
 }

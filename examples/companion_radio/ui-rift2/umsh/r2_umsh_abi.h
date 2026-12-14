@@ -37,7 +37,7 @@
 extern "C" {
 #endif
 
-#define R2U_ABI_VERSION 2u
+#define R2U_ABI_VERSION 3u
 
 /* ======================================================================== *
  * The engine (UMSHNO), called by RIFT 2
@@ -89,14 +89,76 @@ int      r2u_channel_count(void);
 bool     r2u_channel_at(int index, char* name, size_t cap, uint32_t* fingerprint);
 bool     r2u_send_channel(int index, const char* utf8, size_t len);
 
-/* ---- peers: people this node can message directly, most recently heard first */
-int      r2u_peer_count(void);
-int      r2u_peer_capacity(void);
-bool     r2u_peer_at(int index, uint8_t key[32], char* name, size_t cap, uint32_t* last_heard_utc);
+/* ---- nodes: every UMSH node this one knows, saved as a contact or only heard
+ *
+ * A node is named by its whole 32-byte public key, everywhere: nothing is looked
+ * up, matched or sent on a prefix of it. A shortened key is for a person to read
+ * and is made on RIFT 2's side. The list is the engine's snapshot, most recently
+ * heard first, refreshed by the engine between r2h_* calls; an index is good only
+ * until the next r2h_* call, a key for as long as the node is known. */
+#define R2U_NODE_NAME 32
+#define R2U_UNKNOWN_I16 (-32768)
+struct r2u_node {
+  uint8_t  key[32];
+  char     name[R2U_NODE_NAME];  /* its alias here, else what it says it is called; "" when unnamed */
+  bool     contact;              /* saved: kept as a contact, in the engine's own storage */
+  bool     verified;             /* its name and identity came signed by its key */
+  bool     forwards;             /* it says it repeats others' frames */
+  uint8_t  hops;                 /* radio links its last frame crossed, 1 = heard directly; 0 unknown */
+  uint8_t  route;                /* repeaters on the learned route back to it; 0xFF none learned */
+  uint8_t  reserved[3];
+  int16_t  rssi_dbm;             /* its last frame, when heard directly; R2U_UNKNOWN_I16 otherwise */
+  int16_t  snr_cb;               /* the same frame's SNR in centibels; R2U_UNKNOWN_I16 otherwise */
+  uint32_t heard_ago_s;          /* seconds since it was last heard; UINT32_MAX never */
+};
+int      r2u_node_count(void);
+bool     r2u_node_at(int index, struct r2u_node* out);
+bool     r2u_node_find(const uint8_t key[32], struct r2u_node* out);
+/* The address a person reads and types: the key in UMSH's base58, whole. */
+size_t   r2u_address(const uint8_t key[32], char* out, size_t cap);
 
-enum { R2U_SEND_FAILED = 0, R2U_SEND_QUEUED = 1, R2U_SEND_ROUTED = 2 };
-/* *ticket comes back through r2h_delivered() when the peer confirms. */
+/* Contacts: the nodes kept, in UMSHNO's storage; they outlast a restart and a
+ * switch to MeshCore and back. */
+enum {
+  R2U_CONTACT_OK = 0,          /* saved (or already was) */
+  R2U_CONTACT_INVALID = 1,     /* not an address or a node link */
+  R2U_CONTACT_SELF = 2,        /* this node's own address */
+  R2U_CONTACT_FULL = 3,        /* as many contacts as the engine keeps */
+  R2U_CONTACT_FAILED = 4,      /* the engine refused, or its storage did */
+};
+int      r2u_contact_capacity(void);
+int      r2u_contact_count(void);
+/* text: a node's whole base58 address, or its umsh:n: link. *key_out (32 bytes)
+ * is the node saved, on R2U_CONTACT_OK. */
+int      r2u_contact_add(const char* text, uint8_t key_out[32]);
+int      r2u_contact_save(const uint8_t key[32]);    /* a node already known */
+bool     r2u_contact_forget(const uint8_t key[32]);  /* stays known as heard; its conversation stays */
+
+/* ---- announcing: UMSH's advertisement, this node's signed identity, sent when
+ * a person asks and never on a schedule of RIFT's. Near: no flood hops, heard by
+ * the nodes in range. Mesh: UMSHNO's own introduction, five flood hops with a
+ * trace. What became of it comes back through r2h_announced(). */
+enum { R2U_ANNOUNCE_NEAR = 0, R2U_ANNOUNCE_MESH = 1 };
+enum {
+  R2U_ANNOUNCE_FAILED = 0,     /* refused for another reason: nothing will be sent */
+  R2U_ANNOUNCE_QUEUED = 1,     /* handed to the node; r2h_announced() follows */
+  R2U_ANNOUNCE_RADIO_OFF = 2,  /* the radio is switched off: nothing will be sent */
+  R2U_ANNOUNCE_BUSY = 3,       /* an announcement is already waiting to go */
+};
+int      r2u_announce(int scope);
+
+/* ---- direct messages, to a node's whole key. The engine picks the route and
+ * makes the retries; *ticket names the message in r2h_delivery(). */
+enum { R2U_SEND_FAILED = 0, R2U_SEND_QUEUED = 1 };
 int      r2u_send_direct(const uint8_t key[32], const char* utf8, size_t len, uint32_t* ticket);
+
+/* Conversation kinds, as RIFT 2 numbers them (asserted in R2HostUmsh.cpp). */
+#define R2U_CONV_CHANNEL 1
+#define R2U_CONV_DM      2
+
+/* A conversation was read on the panel: the engine keeps it read. kind is
+ * R2U_CONV_CHANNEL (channel_index) or R2U_CONV_DM (key). */
+void     r2u_conversation_read(int kind, int channel_index, const uint8_t key[32]);
 
 /* ---- the board */
 int      r2u_batt_percent(void);                 /* -1 when unknown */
@@ -159,10 +221,54 @@ void     r2h_tap(int x, int y);
 void     r2h_drag(int dy);
 void     r2h_tick(void);                         /* at least once a second */
 
-/* A message the engine received and has already stored in its own history. */
-void     r2h_incoming_channel(int channel_index, const char* sender_utf8, const char* text_utf8, uint8_t hops);
-void     r2h_incoming_direct(const uint8_t key[32], const char* sender_utf8, const char* text_utf8);
-void     r2h_delivered(uint32_t ticket, uint32_t trip_ms);
+/* A message the engine received and has already stored in its own history.
+ * text is len bytes of UTF-8, whole: RIFT 2 shows all of it. hops counts the
+ * repeaters between, 0 heard directly, 0xFF unknown. */
+void     r2h_incoming_channel(int channel_index, const char* sender_utf8, const char* text_utf8, size_t len, uint8_t hops);
+void     r2h_incoming_direct(const uint8_t key[32], const char* sender_utf8, const char* text_utf8, size_t len, uint8_t hops);
+
+/* What became of a direct message sent, by its ticket. Only the peer's
+ * acknowledgment is DELIVERED; nothing else is ever shown as delivered.
+ * trip_ms is R2H_TRIP_UNKNOWN when the send was not timed (one made before a
+ * restart). */
+enum {
+  R2H_DELIVERED = 1,           /* the peer's radio acknowledged every fragment */
+  R2H_DELIVERED_FLOOD = 2,     /* acknowledged, after a flood replaced the route */
+  R2H_UNCONFIRMED = 3,         /* not acknowledged: it may not have arrived */
+  R2H_UNDELIVERED = 4,         /* it did not go where the peer could read it */
+};
+#define R2H_TRIP_UNKNOWN 0xFFFFFFFFu
+void     r2h_delivery(uint32_t ticket, int outcome, uint32_t trip_ms);
+
+/* The engine's history, at start: after r2h_begin and before any r2h_incoming_*,
+ * every stored message to be shown, oldest first, once. state is 0 for a message
+ * that takes no acknowledgment (received, or sent on a channel), R2H_PENDING for
+ * a direct one still waiting - its ticket comes back through r2h_delivery() -
+ * or one of the outcomes above. */
+#define R2H_PENDING 5
+struct r2h_stored {
+  int         kind;             /* R2U_CONV_CHANNEL or R2U_CONV_DM */
+  int         channel_index;
+  uint8_t     key[32];          /* R2U_CONV_DM: the peer */
+  bool        outgoing;
+  bool        unread;           /* the conversation holds unread messages: said once, on any of its messages */
+  uint8_t     hops;             /* as for r2h_incoming_*; received only */
+  const char* sender;           /* received: who; sent: the conversation's name */
+  const char* text;
+  size_t      len;
+  uint32_t    utc;              /* 0 when the clock was unknown */
+  int         state;
+  uint32_t    ticket;
+};
+void     r2h_restore(const struct r2h_stored* message);
+
+/* What became of an announcement r2u_announce() queued. */
+enum {
+  R2H_ANNOUNCE_SENT = 1,       /* the radio transmitted it */
+  R2H_ANNOUNCE_NOT_SENT = 2,   /* the node or the radio gave it up before it went */
+  R2H_ANNOUNCE_UNCONFIRMED = 3,/* no word from the radio within a minute */
+};
+void     r2h_announced(int outcome);
 
 /* A short line from the engine to whoever is looking: what became of a request
  * that could not answer at once (a protocol switch). warn: something failed. */

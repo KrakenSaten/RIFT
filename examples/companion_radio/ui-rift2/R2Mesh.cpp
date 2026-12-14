@@ -1,5 +1,9 @@
 #include "R2App.h"
 
+// MeshCore's MESH. A UMSHNO engine has no hop hashes or advert-path cache to draw,
+// and draws its own nodes and contacts instead: R2MeshUmsh.cpp.
+#ifndef RIFT_UMSH
+
 // MESH: who is out there, how far, and by what road.
 //
 // Three things on one panel, because the panel is wider than it is tall and a
@@ -572,4 +576,9 @@ void startDiscover() {
   if (shell().sheet() != &discoverSheet()) shell().open(&discoverSheet());
 }
 
+// Not offered: meshCaps() has no CAP_CONTACT_ADD. MeshCore adds contacts from adverts.
+void flowAddContact() {}
+
 }  // namespace r2
+
+#endif  // !RIFT_UMSH

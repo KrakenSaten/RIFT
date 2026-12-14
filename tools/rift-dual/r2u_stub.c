@@ -31,10 +31,18 @@ float    r2u_last_snr(void) { return 0; }
 int      r2u_channel_count(void) { return 0; }
 bool     r2u_channel_at(int i, char* n, size_t c, uint32_t* f) { (void) i; (void) n; (void) c; (void) f; return false; }
 bool     r2u_send_channel(int i, const char* t, size_t l) { (void) i; (void) t; (void) l; return false; }
-int      r2u_peer_count(void) { return 0; }
-int      r2u_peer_capacity(void) { return 0; }
-bool     r2u_peer_at(int i, uint8_t k[32], char* n, size_t c, uint32_t* h) { (void) i; (void) k; (void) n; (void) c; (void) h; return false; }
+int      r2u_node_count(void) { return 0; }
+bool     r2u_node_at(int i, struct r2u_node* o) { (void) i; (void) o; return false; }
+bool     r2u_node_find(const uint8_t k[32], struct r2u_node* o) { (void) k; (void) o; return false; }
+size_t   r2u_address(const uint8_t k[32], char* o, size_t c) { (void) k; (void) o; (void) c; return 0; }
+int      r2u_contact_capacity(void) { return 0; }
+int      r2u_contact_count(void) { return 0; }
+int      r2u_contact_add(const char* t, uint8_t k[32]) { (void) t; (void) k; return R2U_CONTACT_FAILED; }
+int      r2u_contact_save(const uint8_t k[32]) { (void) k; return R2U_CONTACT_FAILED; }
+bool     r2u_contact_forget(const uint8_t k[32]) { (void) k; return false; }
+int      r2u_announce(int s) { (void) s; return R2U_ANNOUNCE_FAILED; }
 int      r2u_send_direct(const uint8_t k[32], const char* t, size_t l, uint32_t* x) { (void) k; (void) t; (void) l; (void) x; return 0; }
+void     r2u_conversation_read(int k, int i, const uint8_t key[32]) { (void) k; (void) i; (void) key; }
 int      r2u_batt_percent(void) { return -1; }
 bool     r2u_batt_external(void) { return false; }
 uint16_t r2u_batt_mv(void) { return 0; }

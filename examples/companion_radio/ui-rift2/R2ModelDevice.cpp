@@ -90,6 +90,7 @@ float lastSnr() { return radio_driver.getLastSNR(); }
 uint32_t txBudgetMs() { return (uint32_t) the_mesh.getRemainingTxBudget(); }
 bool advertNear() { return the_mesh.advert(); }
 bool advertMesh() { return the_mesh.advertFlood(); }
+int  announce(bool) { return ANNOUNCE_FAILED; }     // not offered: meshCaps() has no CAP_ANNOUNCE
 
 bool discoverStart() { return the_mesh.startRepeaterDiscovery(); }
 bool discovering() { return the_mesh.isDiscovering(); }
@@ -212,6 +213,11 @@ bool sendChannel(int idx, const char* text, int len) {
 }
 
 // ---- direct
+void convRead(const RiftConvKey&) {}              // MeshCore keeps no unread state of its own
+// MeshCore keys conversations on six bytes, and its saved message log carries them:
+// a UMSHNO build's whole-key length must never reach this engine.
+static_assert(RIFT_CONV_PEER_LEN == 6, "MeshCore's conversation key is its six-byte prefix");
+
 int sendDirect(const uint8_t* key6, const char* text, uint32_t* expected_ack, uint32_t* est_timeout) {
   // A live pointer, not a copy: ContactInfo caches its shared secret through a
   // mutable field, and a copy would pay for another ECDH on every send.

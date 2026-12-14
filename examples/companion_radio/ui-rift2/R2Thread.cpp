@@ -107,8 +107,11 @@ class ThreadView : public View {
       // delivered is asked before expected_ack: the log restores the first and
       // never the second, so the other order lost the check mark at every reboot.
       if (e->delivered) {
-        snprintf(p->meta, sizeof(p->meta), R2_S_CHECK " %u.%us", (unsigned) (e->trip_ms / 1000u),
-                 (unsigned) ((e->trip_ms % 1000u) / 100u));
+        // A trip that was not timed (an acknowledgment for a message sent before
+        // a restart) is a check mark and no number, never a made-up one.
+        if (e->trip_ms == RIFT_TRIP_UNKNOWN) snprintf(p->meta, sizeof(p->meta), R2_S_CHECK " delivered");
+        else snprintf(p->meta, sizeof(p->meta), R2_S_CHECK " %u.%us", (unsigned) (e->trip_ms / 1000u),
+                      (unsigned) ((e->trip_ms % 1000u) / 100u));
         p->meta_tone = 1;
       } else if (e->expected_ack != 0) {
         // subtract, never add: sent_at + timeout overflows at the millis wrap
@@ -230,7 +233,7 @@ class ThreadView : public View {
 
   void sendDirectLine() {
     Contact ct;
-    if (!contactByKey(_c.peer, 6, &ct)) { shell().toast("That contact is gone", 1400, TOAST_WARN); return; }
+    if (!contactByKey(_c.peer, RIFT_CONV_PEER_LEN, &ct)) { shell().toast("That contact is gone", 1400, TOAST_WARN); return; }
     // A room answers a stranger with silence, so an unlogged post sat at
     // "sending" and ended at "no ack". The login comes first; the line stays.
     if (ct.type == RIFT_ADV_ROOM) {
@@ -246,8 +249,10 @@ class ThreadView : public View {
       return;
     }
     // The routing choice is said out loud: a stale stored path sends direct into
-    // the void, and looks exactly like success until the ack never comes.
-    shell().toast(res == SEND_FLOOD ? "Sent by flood - no stored route" : "Sent along the stored route", 1400);
+    // the void, and looks exactly like success until the ack never comes. An engine
+    // that routes for itself is not credited with a route it did not report.
+    shell().toast(res == SEND_QUEUED ? "Sending - the mark changes when it is acknowledged"
+                  : res == SEND_FLOOD ? "Sent by flood - no stored route" : "Sent along the stored route", 1400);
     char origin[62];
     snprintf(origin, sizeof(origin), "to %s:", _c.name);
     riftLogf("tx %s %s: %s", res == SEND_FLOOD ? "flood" : "direct", _c.name, _line.buf);
@@ -325,13 +330,17 @@ class ThreadView : public View {
     } else if (id == ACT_DM) {
       // The contact table is searched by name: a channel message carries a name
       // and nothing else, which is all the mesh says about who spoke.
-      struct Find { const char* name; Contact hit; bool ok; } f = { _act_name, {}, false };
+      // A name is only what a node calls itself: two that share one are not
+      // guessed between.
+      struct Find { const char* name; Contact hit; int n; } f = { _act_name, {}, 0 };
       contactsRecent([](void* c, const Contact& ct) {
         Find* fd = (Find*) c;
-        if (!fd->ok && strcmp(ct.name, fd->name) == 0) { fd->hit = ct; fd->ok = true; }
+        if (strcmp(ct.name, fd->name) != 0) return;
+        if (fd->n++ == 0) fd->hit = ct;
       }, &f);
       Conv c;
-      if (f.ok && riftCanDirectMessage(f.hit.type) && convForPeer(f.hit.key, &c)) show(c);
+      if (f.n > 1) shell().toast("Several nodes have that name - choose in MESH", 1800, TOAST_WARN);
+      else if (f.n == 1 && riftCanDirectMessage(f.hit.type) && convForPeer(f.hit.key, &c)) show(c);
       else shell().toast("Not someone this node can message", 1600, TOAST_WARN);
     } else if (id == ACT_DETAILS) {
       static char L[6][56];
@@ -357,6 +366,8 @@ class ThreadView : public View {
         if (e->delivered) snprintf(L[n++], 56, "Acknowledged after %u.%us", (unsigned) (e->trip_ms / 1000u), (unsigned) ((e->trip_ms % 1000u) / 100u));
         else if (e->conv.kind == RIFT_CONV_CHANNEL) snprintf(L[n++], 56, "Channel messages are not acknowledged");
         else if (e->expected_ack == 0) snprintf(L[n++], 56, "No acknowledgement was recorded");
+        else if (e->timeout_ms > 0 && nowMs() - e->sent_at_ms > e->timeout_ms)
+          snprintf(L[n++], 56, "Not acknowledged - it may not have arrived");
         else snprintf(L[n++], 56, "Waiting for an acknowledgement");
       }
       snprintf(L[n++], 56, "%d bytes of text", (int) strlen(e->msg));
@@ -443,7 +454,10 @@ class ThreadView : public View {
 
     // Read means: on screen, nothing over it, and at the newest. Anything else
     // leaves the mark alone so it is still there when the view comes back.
-    if (_scroll == 0 && !shell().sheetUp()) unread().clear(_c.key);
+    if (_scroll == 0 && !shell().sheetUp() && unread().count(_c.key) > 0) {
+      unread().clear(_c.key);
+      convRead(_c.key);
+    }
 
     g.clip(0, top, SCREEN_W, view_h);
     int y = bottom + _scroll, idx = 0;

@@ -70,27 +70,155 @@ extern "C" void r2h_tap(int x, int y) { if (s_ready) r2::shell().tap(x, y); }
 extern "C" void r2h_drag(int dy) { if (s_ready) r2::shell().drag(dy); }
 extern "C" void r2h_tick(void) { if (s_ready) r2::appTick(); }
 
-extern "C" void r2h_incoming_channel(int channel_index, const char* sender, const char* text, uint8_t hops) {
+// ---- what arrives -----------------------------------------------------------
+//
+// A UMSH message can be ten times what one line of RIFT 2's history holds (1600
+// bytes against R2_MAX_TEXT). It is never cut short: a longer one becomes
+// consecutive lines marked "(1/3)", "(2/3)"..., split on a character, at a space
+// where there is one, each line holding as much as fits beside its sender.
+
+static_assert(R2U_CONV_CHANNEL == RIFT_CONV_CHANNEL && R2U_CONV_DM == RIFT_CONV_DM, "conversation kind drift");
+static_assert(R2H_TRIP_UNKNOWN == RIFT_TRIP_UNKNOWN, "unknown trip drift");
+static_assert((int) R2U_ANNOUNCE_FAILED == (int) r2::ANNOUNCE_FAILED && (int) R2U_ANNOUNCE_QUEUED == (int) r2::ANNOUNCE_QUEUED
+              && (int) R2U_ANNOUNCE_RADIO_OFF == (int) r2::ANNOUNCE_RADIO_OFF && (int) R2U_ANNOUNCE_BUSY == (int) r2::ANNOUNCE_BUSY,
+              "announce result drift");
+static_assert((int) R2H_ANNOUNCE_SENT == (int) r2::ANNOUNCED_SENT && (int) R2H_ANNOUNCE_NOT_SENT == (int) r2::ANNOUNCED_NOT_SENT
+              && (int) R2H_ANNOUNCE_UNCONFIRMED == (int) r2::ANNOUNCED_UNCONFIRMED, "announce outcome drift");
+#if defined(__xtensa__)
+// The layouts the engine's #[repr(C)] mirrors assert too (rift_abi.rs).
+static_assert(sizeof(struct r2u_node) == 80, "r2u_node layout drift");
+static_assert(sizeof(struct r2h_stored) == 68, "r2h_stored layout drift");
+#endif
+
+// How many bytes of text, from `text`, fit in `room`: on a character boundary, at
+// the last space in its second half when there is one. Never 0 while text remains.
+static size_t partLen(const char* text, size_t len, size_t room) {
+  if (len <= room) return len;
+  size_t n = room;
+  while (n > 0 && ((uint8_t) text[n] & 0xC0) == 0x80) n--;     // not inside a character
+  if (n == 0) {                                                  // a room smaller than one character
+    n = 1;
+    while (n < len && ((uint8_t) text[n] & 0xC0) == 0x80) n++;
+    return n;
+  }
+  for (size_t i = n; i > room / 2; i--) if (text[i - 1] == ' ') return i;
+  return n;
+}
+
+static int partCount(const char* text, size_t len, size_t room) {
+  int n = 0;
+  while (len > 0) { size_t k = partLen(text, len, room); text += k; len -= k; n++; }
+  return n > 0 ? n : 1;
+}
+
+// The text, stopped at a NUL if one is inside it (a C string cannot carry one).
+static size_t textLen(const char* text, size_t len) {
+  size_t n = 0;
+  while (text != NULL && n < len && text[n] != 0) n++;          // no memchr: the kit's libc has none
+  return n;
+}
+
+// Calls fn(line) for each line `text` takes: "sender: " ahead of each when sender
+// is given, "(k/n) " when there is more than one.
+template <class Fn>
+static void eachLine(const char* sender, const char* text, size_t len, Fn fn) {
+  len = textLen(text, len);
+  size_t head = (sender != NULL && sender[0] != 0) ? strlen(sender) + 2 : 0;
+  if (head > R2_MAX_TEXT / 2) head = R2_MAX_TEXT / 2;           // a name cannot leave no room
+  size_t room = R2_MAX_TEXT - head;
+  int parts = len <= room ? 1 : partCount(text, len, room - 8);
+  if (parts > 1) room -= 8;                                      // "(99/99) " at most
+  char line[R2_MAX_TEXT + 1];
+  for (int k = 1; k <= parts; k++) {
+    size_t n = partLen(text, len, room);
+    int used = 0;
+    if (head) used = snprintf(line, sizeof(line), "%.*s: ", (int) (head - 2), sender);
+    if (parts > 1) used += snprintf(line + used, sizeof(line) - (size_t) used, "(%d/%d) ", k, parts);
+    if ((size_t) used + n > R2_MAX_TEXT) n = R2_MAX_TEXT - (size_t) used;
+    memcpy(line + used, text, n);
+    line[used + (int) n] = 0;
+    fn(line, k == 1);
+    text += n; len -= n;
+    if (len == 0) break;
+  }
+}
+
+extern "C" void r2h_incoming_channel(int channel_index, const char* sender, const char* text, size_t len, uint8_t hops) {
   if (!s_ready || text == NULL) return;
   r2::Channel ch;
   if (!r2::channelAt(channel_index, &ch)) return;
   // MeshCore's shape, which the screens read: the channel as the origin, and the
   // sender at the head of the line, where senderSplit() finds it.
-  char line[R2_MAX_TEXT + 40];
-  if (sender != NULL && sender[0] != 0) snprintf(line, sizeof(line), "%s: %s", sender, text);
-  else snprintf(line, sizeof(line), "%s", text);
   uint8_t path = hops == 0xFF ? 0 : (uint8_t) (hops & 0x3F);
-  if (r2::appIncoming(path, ch.name, line, RIFT_CONV_CHANNEL, (uint8_t) channel_index, NULL)) r2::sound(r2::SND_CHANNEL);
+  bool noise = false;
+  eachLine(sender, text, len, [&](const char* line, bool first) {
+    bool loud = r2::appIncoming(path, ch.name, line, RIFT_CONV_CHANNEL, (uint8_t) channel_index, NULL, hops != 0xFF);
+    if (first) noise = loud;
+  });
+  if (noise) r2::sound(r2::SND_CHANNEL);
 }
 
-extern "C" void r2h_incoming_direct(const uint8_t key[32], const char* sender, const char* text) {
+extern "C" void r2h_incoming_direct(const uint8_t key[32], const char* sender, const char* text, size_t len, uint8_t hops) {
   if (!s_ready || key == NULL || text == NULL) return;
-  // Keyed by the first six bytes of the public key, as every RIFT conversation is.
-  if (r2::appIncoming(RIFT_PATH_UNKNOWN, sender ? sender : "?", text, RIFT_CONV_DM, 0, key)) r2::sound(r2::SND_DM);
+  // Keyed by the whole public key: RIFT_CONV_PEER_LEN is 32 in this build.
+  static_assert(RIFT_CONV_PEER_LEN == 32, "a UMSH conversation is named by the whole key");
+  const char* who = (sender != NULL && sender[0] != 0) ? sender : "?";
+  uint8_t path = hops == 0xFF ? 0 : (uint8_t) (hops & 0x3F);
+  bool noise = false;
+  eachLine(NULL, text, len, [&](const char* line, bool first) {
+    bool loud = r2::appIncoming(path, who, line, RIFT_CONV_DM, 0, key, hops != 0xFF);
+    if (first) noise = loud;
+  });
+  if (noise) r2::sound(r2::SND_DM);
 }
 
-extern "C" void r2h_delivered(uint32_t ticket, uint32_t trip_ms) {
-  if (s_ready) r2::appDelivered(ticket, trip_ms);
+extern "C" void r2h_delivery(uint32_t ticket, int outcome, uint32_t trip_ms) {
+  if (!s_ready) return;
+  // Acknowledged is the only thing ever shown as delivered.
+  if (outcome == R2H_DELIVERED || outcome == R2H_DELIVERED_FLOOD) r2::appDelivered(ticket, trip_ms);
+  else if (outcome == R2H_UNCONFIRMED || outcome == R2H_UNDELIVERED) r2::appUnacknowledged(ticket);
+}
+
+extern "C" void r2h_restore(const struct r2h_stored* m) {
+  if (!s_ready || m == NULL || m->text == NULL) return;
+  RiftConvKey conv = riftConvUnknown();
+  if (m->kind == RIFT_CONV_CHANNEL) conv = r2::channelConv(m->channel_index);
+  else if (m->kind == RIFT_CONV_DM) conv = riftConvDM(m->key);
+  if (conv.kind == RIFT_CONV_UNKNOWN) return;
+  const char* who = (m->sender != NULL && m->sender[0] != 0) ? m->sender : "?";
+  char origin[62];
+  if (m->outgoing) snprintf(origin, sizeof(origin), "to %s:", who);
+  else if (m->kind == RIFT_CONV_CHANNEL) {
+    r2::Channel ch;
+    if (!r2::channelAt(m->channel_index, &ch)) return;
+    if (m->hops == 0xFF) snprintf(origin, sizeof(origin), "%s:", ch.name);
+    else snprintf(origin, sizeof(origin), "(%d) %s:", (int) (m->hops & 0x3F), ch.name);
+  } else if (m->hops == 0xFF) snprintf(origin, sizeof(origin), "%s:", who);
+  else snprintf(origin, sizeof(origin), "(%d) %s:", (int) (m->hops & 0x3F), who);
+  // A channel line carries its sender ahead of the text, as one arriving does.
+  const char* lead = (!m->outgoing && m->kind == RIFT_CONV_CHANNEL) ? m->sender : NULL;
+  eachLine(lead, m->text, m->len, [&](const char* line, bool) {
+    RiftMsgLog::Entry* e = r2::msgLog().add(m->utc, conv, origin, line, m->outgoing);
+    if (e == NULL || !m->outgoing || m->kind != RIFT_CONV_DM) return;
+    // Every line of a long message shares its fate, as they share its ticket.
+    e->expected_ack = m->ticket;                                // never 0 from the engine for a direct one
+    if (m->state == R2H_DELIVERED || m->state == R2H_DELIVERED_FLOOD) {
+      e->delivered = true;
+      e->trip_ms = RIFT_TRIP_UNKNOWN;
+    } else if (m->state == R2H_UNCONFIRMED || m->state == R2H_UNDELIVERED) {
+      e->timeout_ms = 1;
+      e->sent_at_ms = r2::nowMs() - 2;
+      e->timeout_logged = true;
+    } else if (m->state != R2H_PENDING) {
+      e->expected_ack = 0;                                      // nothing was asked of the peer
+    }
+  });
+  if (m->unread) r2::unread().mark(conv);
+  r2::shell().invalidate();
+}
+
+extern "C" void r2h_announced(int outcome) {
+  if (s_ready) r2::appAnnounced(outcome);
 }
 
 extern "C" void r2h_notice(const char* text, bool warn) {
