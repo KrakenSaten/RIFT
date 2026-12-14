@@ -55,6 +55,7 @@ float lastSnr() { return 11.5f; }
 uint32_t txBudgetMs() { return 2600; }
 bool advertNear() { return true; }
 bool advertMesh() { return true; }
+int  announce(bool) { return ANNOUNCE_FAILED; }
 
 // ---- contacts
 struct SimContact { const char* name; uint8_t type; uint8_t k0, k1, k2; uint8_t out_hops; uint8_t out[4]; };
@@ -188,6 +189,7 @@ int addChannelRandom(const char* n, char* out, int len) { int i = freeSlot(); if
 int addChannelBase64(const char* n, const char* k) { if (strlen(k) != 24 && strlen(k) != 44) return -1; int i = freeSlot(); if (i < 0) return -1; snprintf(s_chan[i], 32, "%s", n); return i; }
 bool removeChannel(int idx) { if (idx <= 0 || idx >= 8) return false; s_chan[idx][0] = 0; return true; }
 bool sendChannel(int, const char*, int) { return true; }
+void convRead(const RiftConvKey&) {}
 int sendDirect(const uint8_t*, const char*, uint32_t* ack, uint32_t* to) { *ack = 0xBEEF0001u; *to = 9000; return SEND_DIRECT; }
 
 bool repLogin(const uint8_t* k, const char*) { riftRepeater().beginPending(RIFT_REP_LOGIN, 8000); (void) k; return true; }

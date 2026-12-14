@@ -54,7 +54,7 @@ struct Conv {
   RiftConvKey key;
   bool is_channel;
   uint8_t channel_idx;
-  uint8_t peer[6];
+  uint8_t peer[RIFT_CONV_PEER_LEN];   // the peer's key, as much of it as names the conversation
   char name[32];             // as stored: UTF-8
   bool is_room;
   bool muted;
@@ -68,7 +68,7 @@ struct Conv {
 RiftConvKey channelConv(int idx);
 bool convMuted(const RiftConvKey& k);
 bool convForChannel(int idx, Conv* out);
-bool convForPeer(const uint8_t* key6, Conv* out);
+bool convForPeer(const uint8_t* key, Conv* out);    // RIFT_CONV_PEER_LEN bytes
 // Channels in slot order, then direct conversations by their newest message. With
 // a filter, every contact that can take a message and matches is offered too -
 // that is how a first message to somebody starts.
@@ -91,7 +91,7 @@ Color identityInk(Color c);
 // ---- going places
 void openThread(const Conv& c);
 void openNode(const Heard& h, bool heard);
-void openNodeActions(const uint8_t* key6);
+void openNodeActions(const uint8_t* key);           // RIFT_CONV_PEER_LEN bytes
 void openRepeater(const uint8_t* key6, bool for_room_login);
 void openAirLog();
 void openEventLog();
@@ -100,6 +100,7 @@ void openOnboarding();
 void openKeysHelp();
 void openNordic(Field* f, char base);
 void startDiscover();
+void flowAddContact();          // CAP_CONTACT_ADD
 void flowNewChannel();
 void flowRemoveChannel(int idx);
 void flowChannelScope(int idx);
@@ -111,9 +112,17 @@ bool threadShowing(const RiftConvKey& k);
 void appBegin(Gfx* g);
 // A message arrived. Returns true when it should make noise and light: false for
 // a muted channel.
+// hops_known false: how far it came is not known, and nothing is said about it
+// (path_len 0xFF is MeshCore's "direct message", not "unknown").
 bool appIncoming(uint8_t path_len, const char* from_name, const char* text,
-                 uint8_t conv_kind, uint8_t channel_idx, const uint8_t* peer);
+                 uint8_t conv_kind, uint8_t channel_idx, const uint8_t* peer, bool hops_known = true);
 void appDelivered(uint32_t ack_hash, uint32_t trip_ms);
+// The engine gave up on a direct message: it was not acknowledged. Shown as "no
+// ack", never as delivered.
+void appUnacknowledged(uint32_t ack_hash);
+// What became of an announce() (R2Model.h): ANNOUNCED_*.
+enum { ANNOUNCED_SENT = 1, ANNOUNCED_NOT_SENT = 2, ANNOUNCED_UNCONFIRMED = 3 };
+void appAnnounced(int outcome);
 void appNear(const char* name, bool is_wifi);
 void appTick();
 

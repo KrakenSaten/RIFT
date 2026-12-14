@@ -731,6 +731,11 @@ static const GlobalCmd GLOBAL_CMDS[] = {
   { "Go to newest unread",        "GO",    CMD_GO_UNREAD },
   { "Advert to neighbours",       "SEND",  CMD_ADVERT_NEAR },
   { "Advert to the whole mesh",   "SEND",  CMD_ADVERT_MESH },
+  // UMSH's own two: its advertisement to the nodes in range, and its introduction
+  // (five flood hops, with a trace). Not MeshCore's scopes renamed.
+  { "Advert to nodes in range",   "SEND",  CMD_ANNOUNCE_NEAR },
+  { "Advert across 5 hops",       "SEND",  CMD_ANNOUNCE_MESH },
+  { "Add a contact by address",   "ADD",   CMD_ADD_CONTACT },
   { "Discover repeaters in range","ASK",   CMD_DISCOVER },
   { "New channel",                "ADD",   CMD_NEW_CHANNEL },
   { "Home",                       "GO",    CMD_GO_HOME },
@@ -751,6 +756,8 @@ static const GlobalCmd GLOBAL_CMDS[] = {
 static bool cmdAvailable(int id) {
   switch (id) {
     case CMD_ADVERT_NEAR: case CMD_ADVERT_MESH: return hasCap(CAP_ADVERT);
+    case CMD_ANNOUNCE_NEAR: case CMD_ANNOUNCE_MESH: return hasCap(CAP_ANNOUNCE);
+    case CMD_ADD_CONTACT: return hasCap(CAP_CONTACT_ADD);
     case CMD_DISCOVER:    return hasCap(CAP_DISCOVER);
     case CMD_NEW_CHANNEL: return hasCap(CAP_NEW_CHANNEL);
     case CMD_GO_SCAN:     return hasCap(CAP_RADAR);
@@ -923,7 +930,19 @@ void Shell::run(int cmd) {
       toast(ok ? "Advert flooded through the mesh" : "Advert failed", 1500, ok ? TOAST_OK : TOAST_WARN);
       break;
     }
+    case CMD_ANNOUNCE_NEAR: case CMD_ANNOUNCE_MESH: {
+      // Queued is all that is known now; whether it went out comes back later
+      // (appAnnounced), and nothing here says "sent" before the radio has.
+      bool mesh = cmd == CMD_ANNOUNCE_MESH;
+      int r = announce(mesh);
+      static const char* WHY[] = { "Advert refused - nothing sent", "", "Radio is off - turn it on in SYSTEM", "An advert is already waiting to go" };
+      riftLogf("announce %s: %d", mesh ? "mesh" : "near", r);
+      if (r == ANNOUNCE_QUEUED) toast(mesh ? "Advert queued for the mesh" : "Advert queued for nodes in range", 1500);
+      else toast(WHY[r >= 0 && r <= 3 ? r : 0], 2400, TOAST_WARN);
+      break;
+    }
     case CMD_DISCOVER:     startDiscover(); break;
+    case CMD_ADD_CONTACT:  flowAddContact(); break;
     case CMD_NEW_CHANNEL:  flowNewChannel(); break;
     case CMD_AIR_LOG:      openAirLog(); break;
     case CMD_EVENT_LOG:    openEventLog(); break;

@@ -82,6 +82,8 @@ enum {
   CAP_RADAR       = 1u << 6,   // passive Wi-Fi and BLE scanning
   CAP_RESET       = 1u << 7,   // factory reset from the device's own settings
   CAP_RADIO_SET   = 1u << 8,   // the radio's profile, and on or off, chosen on the device
+  CAP_ANNOUNCE    = 1u << 9,   // announce() below: an advertisement whose fate the engine reports
+  CAP_CONTACT_ADD = 1u << 10,  // contacts added by address, saved and forgotten on the device
 };
 
 // ---- the radio's profile and switch, where CAP_RADIO_SET says the engine has them.
@@ -105,6 +107,12 @@ uint32_t txBudgetMs();
 
 bool advertNear();               // zero hop: direct neighbours
 bool advertMesh();               // flooded
+
+// An engine that says what became of an advertisement (CAP_ANNOUNCE): queued
+// now, and sent or not later, through appAnnounced(). mesh: as far as the
+// engine's own introduction floods; otherwise the nodes in range only.
+enum { ANNOUNCE_FAILED = 0, ANNOUNCE_QUEUED = 1, ANNOUNCE_RADIO_OFF = 2, ANNOUNCE_BUSY = 3 };
+int  announce(bool mesh);
 
 bool     discoverStart();
 bool     discovering();
@@ -162,8 +170,14 @@ bool removeChannel(int idx);                     // refuses slot 0
 bool sendChannel(int idx, const char* text, int len);
 
 // ---- direct messages
-enum { SEND_FAILED = 0, SEND_FLOOD = 1, SEND_DIRECT = 2 };
-int  sendDirect(const uint8_t* key6, const char* text, uint32_t* expected_ack, uint32_t* est_timeout);
+// key: RIFT_CONV_PEER_LEN bytes, the peer as its conversation names it.
+// SEND_QUEUED: the engine took it and chooses the route itself; *est_timeout is 0
+// when the engine, not a timer here, says when it has failed.
+enum { SEND_FAILED = 0, SEND_FLOOD = 1, SEND_DIRECT = 2, SEND_QUEUED = 3 };
+int  sendDirect(const uint8_t* key, const char* text, uint32_t* expected_ack, uint32_t* est_timeout);
+// A conversation is read on the panel; an engine that keeps its own unread state
+// is told, so it agrees after a restart.
+void convRead(const RiftConvKey& k);
 
 // ---- a repeater, room or sensor, asked something. Answers land in riftRepeater().
 bool repLogin(const uint8_t* key6, const char* password);

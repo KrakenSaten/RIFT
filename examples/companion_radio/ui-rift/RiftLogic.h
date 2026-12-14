@@ -1798,7 +1798,20 @@ static inline uint32_t riftChannelFingerprint(const uint8_t* key, size_t len) {
 #define RIFT_CONV_DM       2
 #define RIFT_CONV_ROOM     3
 
+// An acknowledged message whose round trip was not timed: the send happened before
+// a restart, so no number would be true. Only a UMSHNO engine reports one.
+#define RIFT_TRIP_UNKNOWN 0xFFFFFFFFu
+
+// How much of a peer's public key names a direct conversation. Six bytes on
+// MeshCore, which keys its own contacts and conversations on that prefix - and
+// whose stored message log carries it. A UMSH node is named by its whole key and
+// nothing shorter (a prefix is display only), and RIFT 2's log on a UMSHNO engine
+// is a view in RAM that is never written, so there it is the whole key.
+#ifdef RIFT_UMSH
+#define RIFT_CONV_PEER_LEN 32
+#else
 #define RIFT_CONV_PEER_LEN 6
+#endif
 
 struct RiftConvKey {
   uint8_t  kind;

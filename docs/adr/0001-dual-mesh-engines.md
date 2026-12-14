@@ -368,15 +368,88 @@ or erasing `otadata` (`tools/rift-dual/INSTALL.md`), which keeps both engines' d
 
 | | Finding |
 |---|---|
-| U-3 | Direct conversations matched on the full public key, not its first bytes |
-| U-4 | UMSHNO's message history restored into RIFT 2's interface at start |
+| U-3 | Direct conversations matched on the full public key, not its first bytes - **done 2026-12-14** (Communication essentials) |
+| U-4 | UMSHNO's message history restored into RIFT 2's interface at start - **done 2026-12-14** |
 | L-1 | Upstream and font licence notices the images require |
 | I-1 | The installer validating a device's existing partition layout before writing |
 | X-1 | A physical boot-time choice of engine, for recovery without USB |
 | R-2 | MeshCore accepting an unsupported standalone UMSHNO image in `app1` |
 | C-1 | More integration and installer coverage in CI |
-| U-2 | The C ABI version checked at compile time, not only at start |
+| U-2 | The C ABI version checked at compile time, not only at start - **done 2026-12-14** |
 | B-1 | Reproducible toolchains and build artifacts |
+
+## Communication essentials (2026-12-14)
+
+The owner's acceptance of M1 found three things missing on the T-Deck under UMSHNO:
+announcing the device, direct messages, and contacts. They are now in RIFT 2's
+own interface over ABI 3 (`ui-rift2/umsh/README.md`, "Version 3"). Everything
+below reuses UMSHNO's own mechanisms; nothing of UMSH's wire format, storage
+layout, cryptography or counters changed.
+
+| | What UMSHNO already had | What RIFT 2 shows of it now |
+|---|---|---|
+| ADVERT | The device node's signed advertisement and its "introduction" (five flood hops with a trace), behind ULCP's `CMD_ANNOUNCE` and the tracker's Check in | SPACE: "Advert to nodes in range" (no flood) or "Advert across 5 hops". Queued is all the toast says at once; then "Advert transmitted", "Advert not transmitted" or "no word it went out" from the radio's own send ticket. Refused at once with the radio off. Nothing on a schedule of RIFT's: UMSHNO's own advertisement interval is untouched |
+| Discovery | Every node heard from an advertisement or a message, kept in UMSHNO's store (`CommunicatorNode::known_nodes`, UMSHNO#29) | MESH lists them, contacts first, each with how long ago, hops, learned route, signal, and whether its identity was signed. MeshCore's MESH is not built into this engine, nor this into MeshCore |
+| Contacts | Saved peers: `save_peer`, `forget_peer`, `inspect_peer` / `known_member` for an address or `umsh:n:` link | ENTER on a node: Message, Save as a contact or Forget (confirmed), Details and address. SPACE: "Add a contact by address". MESH's menu shows this device's own address |
+| Direct messages | `direct_chat` and `send` with UMSHNO's routing, retries, forward secrecy and acknowledgments | From any node or contact; received from saved and unsaved nodes alike; delivery is UMSHNO's own outcome |
+
+Corrections, three of them deferred by the pre-merge audit:
+
+- **U-3, whole keys.** `RIFT_CONV_PEER_LEN` is 32 in the UMSHNO build, so every
+  conversation, unread mark and draft is keyed by the whole public key, and the
+  model refuses a lookup by anything shorter rather than taking the first node
+  sharing a prefix. Before, `sendDirect` resolved six bytes to "the first peer
+  that starts with them". MeshCore keeps six bytes (its stored log carries them,
+  and `R2ModelDevice.cpp` asserts it). The simulator holds two nodes sharing eight
+  key bytes and checks they never meet.
+- **Direct messages from unsaved nodes were dropped.** The engine looked up the
+  sender's key through the *saved* peer of the chat, so a message from a node only
+  heard (as the K230 was in RF qualification) never reached the panel. It now takes
+  the chat's own member, saved or not.
+- **Delivery.** A message is "sending" until UMSHNO reports the peer's
+  acknowledgment (delivered, also after a flooded retry) or gives up on it ("no
+  ack", for both Unconfirmed and Undelivered). RIFT 2 no longer puts a 30-second
+  deadline of its own on it, and the send toast no longer claims a flood or a
+  route the engine did not report. A late acknowledgment still turns "no ack" into
+  delivered.
+- **Nothing is cut.** UMSH carries up to 1600 bytes; the engine passed 511 and the
+  history line holds 160. The whole text now crosses with its length and a long one
+  is shown as marked consecutive lines "(1/3)". Messages still arriving in parts
+  are shown once whole.
+- **U-4, history.** At start the engine replays each conversation's newest
+  messages from its own store (24 each, 120 in all), oldest first, with their
+  unread marks and the delivery state of what was sent; a message still waiting
+  is watched again. Reading a conversation on the panel marks it read in UMSHNO's
+  store, so unread survives a restart correctly in both directions.
+- **U-2, the ABI version at compile time.** The engine reads `R2U_ABI_VERSION`
+  from the pinned header when it builds and asserts its own; two halves that
+  disagree do not build.
+
+Contacts and conversations are UMSHNO's, in its `chat` partition, so they outlast
+restarts and switches to MeshCore and back; nothing of them reaches MeshCore's
+storage, and RIFT 2's view on UMSHNO is RAM only.
+
+### On the device (2026-12-14)
+
+Installed on the bench T-Deck (COM9) with `install.py`, no erase but `otadata`, from
+`C:\dev\rift-dual-release-2026-12-14`: MeshCore `d4d4129`, UMSHNO `99d2698` (pin
+`d4d4129`); every region verified against its file. The owner switched to UMSHNO
+and tested against DOORS K230 (umshnod) on the air:
+
+| | Result |
+|---|---|
+| ADVERT T-Deck to K230 | PASS: the K230 heard and listed the T-Deck |
+| ADVERT K230 to T-Deck, discovery | PASS: the K230 appeared in the T-Deck's MESH |
+| Contact from a discovered node | PASS: saved; the address under Details matches the K230's own, character for character (whole key) |
+| Direct message T-Deck to K230 | PASS: shown delivered (check mark, 2.3 s) only after the K230's acknowledgment; the K230 showed the message |
+
+Not tried on the device, and not to be read as passed: a direct message from the
+K230 shown on the T-Deck (banner, unread, reply); "no ack" when the peer does not
+acknowledge; contacts and conversations after a restart and after a switch to
+MeshCore and back; Public after this change; an advert refused with the radio off;
+add-by-address; a message longer than one line; restored history on the device;
+stack and heap measured on the device (`ESC R M`). The desk simulator covers each of
+these against a fake engine only.
 
 ## What has not been verified
 

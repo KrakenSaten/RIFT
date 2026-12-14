@@ -252,12 +252,12 @@ bool convForChannel(int idx, Conv* out) {
   return true;
 }
 
-bool convForPeer(const uint8_t* key6, Conv* out) {
+bool convForPeer(const uint8_t* key, Conv* out) {
   Contact ct;
-  if (!contactByKey(key6, 6, &ct)) return false;
+  if (!contactByKey(key, RIFT_CONV_PEER_LEN, &ct)) return false;
   memset(out, 0, sizeof(*out));
   out->is_channel = false;
-  memcpy(out->peer, ct.key, 6);
+  memcpy(out->peer, ct.key, RIFT_CONV_PEER_LEN);
   snprintf(out->name, sizeof(out->name), "%s", ct.name);
   out->is_room = (ct.type == RIFT_ADV_ROOM);
   out->key = riftConvDM(ct.key);
@@ -267,9 +267,9 @@ bool convForPeer(const uint8_t* key6, Conv* out) {
 
 struct ConvFill { Conv* dest; int max; int n; const char* filter; };
 
-static bool convHasPeer(const ConvFill& f, const uint8_t* key6) {
+static bool convHasPeer(const ConvFill& f, const uint8_t* key) {
   for (int i = 0; i < f.n; i++) {
-    if (!f.dest[i].is_channel && memcmp(f.dest[i].peer, key6, 6) == 0) return true;
+    if (!f.dest[i].is_channel && memcmp(f.dest[i].peer, key, RIFT_CONV_PEER_LEN) == 0) return true;
   }
   return false;
 }
@@ -399,7 +399,7 @@ void routeText(const uint8_t* path, uint8_t path_len, char* out, size_t n, int* 
 bool threadShowing(const RiftConvKey& k);    // R2Thread.cpp
 
 bool appIncoming(uint8_t path_len, const char* from_name, const char* text,
-                 uint8_t conv_kind, uint8_t channel_idx, const uint8_t* peer) {
+                 uint8_t conv_kind, uint8_t channel_idx, const uint8_t* peer, bool hops_known) {
   RiftConvKey conv = riftConvUnknown();
   if (conv_kind == RIFT_CONV_CHANNEL) conv = channelConv(channel_idx);
   else if (conv_kind == RIFT_CONV_DM && peer != NULL) conv = riftConvDM(peer);
@@ -407,10 +407,12 @@ bool appIncoming(uint8_t path_len, const char* from_name, const char* text,
   char origin[62];
   // path_len is Packet's encoding, not a count; 0xFF is "no path", which is a
   // direct message and not sixty-three hops.
-  if (path_len == 0xFF) snprintf(origin, sizeof(origin), "(D) %s:", from_name);
+  if (!hops_known) snprintf(origin, sizeof(origin), "%s:", from_name);
+  else if (path_len == 0xFF) snprintf(origin, sizeof(origin), "(D) %s:", from_name);
   else snprintf(origin, sizeof(origin), "(%d) %s:", (int) hopCount(path_len), from_name);
   msgLog().add(nowUtc(), conv, origin, text, false);
-  if (path_len == 0xFF) riftLogf("rx direct %s: %s", origin, text);
+  if (!hops_known) riftLogf("rx %s %s", origin, text);
+  else if (path_len == 0xFF) riftLogf("rx direct %s: %s", origin, text);
   else riftLogf("rx %dh %s: %s", (int) hopCount(path_len), origin, text);
 
   // Marked for every message; the conversation on screen takes its own mark back
@@ -441,6 +443,46 @@ bool appIncoming(uint8_t path_len, const char* from_name, const char* text,
 
 void appDelivered(uint32_t ack_hash, uint32_t trip_ms) {
   msgLog().markDelivered(ack_hash, trip_ms);
+#ifdef RIFT_UMSH
+  // A long UMSH message is several lines sharing one ticket: each is marked,
+  // until none is left waiting.
+  for (int left = 1; left > 0 && ack_hash != 0;) {
+    left = 0;
+    for (int b = 0; b < msgLog().count; b++) {
+      const RiftMsgLog::Entry* e = msgLog().peek(b);
+      if (e != NULL && e->outgoing && !e->delivered && e->expected_ack == ack_hash) { left = 1; break; }
+    }
+    if (left) msgLog().markDelivered(ack_hash, trip_ms);
+  }
+#endif
+  shell().invalidate();
+}
+
+void appUnacknowledged(uint32_t ack_hash) {
+  if (ack_hash == 0) return;
+  RiftMsgLog& log = msgLog();
+  for (int b = 0; b < log.count; b++) {
+    RiftMsgLog::Entry* e = &log.entries[log.count - 1 - b];
+    if (!e->outgoing || e->delivered || e->expected_ack != ack_hash) continue;
+    // The thread's "no ack" is a deadline that has passed: this one has, now, by
+    // the engine's word rather than a guess made when it was sent.
+    e->timeout_ms = 1;
+    e->sent_at_ms = nowMs() - 2;
+    if (!e->timeout_logged) {
+      char who[40];
+      riftLogf("no ack from %s", riftOriginName(e->origin, who, sizeof(who)) ? who : "?");
+    }
+    e->timeout_logged = true;
+  }
+  shell().invalidate();
+}
+
+void appAnnounced(int outcome) {
+  const char* t = outcome == ANNOUNCED_SENT ? "Advert transmitted"
+                : outcome == ANNOUNCED_NOT_SENT ? "Advert not transmitted"
+                : "Advert queued - no word it went out";
+  riftLogf("announce: %s", t);
+  shell().toast(t, outcome == ANNOUNCED_SENT ? 1800 : 3000, outcome == ANNOUNCED_SENT ? TOAST_OK : TOAST_WARN);
   shell().invalidate();
 }
 
