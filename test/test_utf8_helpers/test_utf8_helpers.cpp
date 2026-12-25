@@ -80,6 +80,34 @@ TEST(UTF8Frame, ALimitOfZeroYieldsNothing) {
   EXPECT_EQ(0u, mesh::validUtf8PrefixLength("\xC3\xA6", 1));
 }
 
+// What BaseChatMesh accepts as a direct message's text: UTF-8, then zero padding, with
+// room for the attempt byte composeMsgPacket() hides after the terminator.
+static bool validText(const char* bytes, size_t len) {
+  return mesh::isValidUtf8TextAndPadding((const uint8_t*) bytes, len);
+}
+
+TEST(UTF8Text, AcceptsTextWithAndWithoutPadding) {
+  EXPECT_TRUE(validText("hei", 3));
+  EXPECT_TRUE(validText("hei\0\0\0\0\0", 8));
+  EXPECT_TRUE(validText("bl\xC3\xA5" "b\xC3\xA6r \xF0\x9F\x94\x8B\0\0", 15));
+  EXPECT_TRUE(validText("one\n\ttwo\r", 9));
+  EXPECT_TRUE(validText("", 0));
+}
+
+TEST(UTF8Text, AcceptsTheExtendedAttemptByte) {
+  EXPECT_TRUE(validText("hei\0\x04\0\0\0", 8));
+  EXPECT_TRUE(validText("hei\0\xFE\0\0\0", 8));
+}
+
+TEST(UTF8Text, RefusesWhatIsNotText) {
+  EXPECT_FALSE(validText("he\x01i", 4));             // control character
+  EXPECT_FALSE(validText("he\xFFi", 4));             // never a UTF-8 byte
+  EXPECT_FALSE(validText("hei\xC3", 4));             // cut inside a character
+  EXPECT_FALSE(validText("he\xC3i", 4));             // lead byte without its continuation
+  EXPECT_FALSE(validText("hei\0\x03\0", 6));        // no attempt that low is hidden there
+  EXPECT_FALSE(validText("hei\0\0\x04", 6));        // padding that is not zero
+}
+
 int main(int argc, char **argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
